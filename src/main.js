@@ -8,7 +8,7 @@ import {
 import {
   addLog, getLogs, clearLogs, onLog, vaultMeta, getVaultEntries, isVaultUnlocked,
   vaultSetup, vaultUnlock, vaultLock, vaultSealKey, vaultRevealKey,
-  vaultKeyForFingerprint, vaultDeleteEntry, getNotes, saveNotes, wipeAll,
+  vaultKeyForFingerprint, vaultDeleteEntry, wipeAll,
 } from './store.js'
 import { storedConfig, saveConfig, isConfigured, testConnection, fetchPasswordBlob } from './firebase.js'
 import { pwdHasVault, pwdIsUnlocked, pwdCreateVault, pwdUnlock, pwdLock, pwdList, pwdAddEntries, pwdRemoveEntry, pwdChangePassphrase, pwdExportBackup, pwdImportBackup, pwdToCsv, parsePasswordCsv } from './passvault.js'
@@ -77,7 +77,6 @@ function showPage(name) {
   if (name === 'logs') renderLogs()
   if (name === 'vault') renderVault()
   if (name === 'passwords') renderPasswords()
-  if (name === 'notes') renderNotes()
   if (name === 'decrypt') fillDecryptVault()
   if (name === 'settings') renderFbSettings()
   if (name === 'dashboard') { refreshStats(); renderDashLogs() }
@@ -85,12 +84,11 @@ function showPage(name) {
 /* Navigation clicks are handled instantly by the inline lockbitShowPage()
    in index.html (works even if this module is slow/failed). The module
    listens for its 'lockbit-page' event to run per-page rendering. */
-const PAGE_NAMES = ['dashboard', 'encrypt', 'decrypt', 'vault', 'passwords', 'logs', 'notes', 'tools', 'settings']
+const PAGE_NAMES = ['dashboard', 'encrypt', 'decrypt', 'vault', 'passwords', 'logs', 'tools', 'settings']
 function renderPageExtras(name) {
   if (name === 'logs') renderLogs()
   if (name === 'vault') renderVault()
   if (name === 'passwords') renderPasswords()
-  if (name === 'notes') renderNotes()
   if (name === 'decrypt') fillDecryptVault()
   if (name === 'settings') renderFbSettings()
   if (name === 'dashboard') { refreshStats(); renderDashLogs() }
@@ -150,7 +148,6 @@ function refreshStats() {
   const logs = getLogs()
   $('statFiles').textContent = logs.filter((l) => l.type === 'encrypt_success').length
   $('statKeys').textContent = getVaultEntries().length
-  $('statNotes').textContent = getNotes().length
   $('statLogs').textContent = logs.length
   $('statLogMode').textContent = fbBadgeText()
   const b = $('logsBadge')
@@ -269,7 +266,7 @@ function updatePassMeter() {
 }
 $('encPass').addEventListener('input', updatePassMeter)
 $('togglePassVis').onclick = () => { const i = $('encPass'); i.type = i.type === 'password' ? 'text' : 'password' }
-$('genPassBtn').onclick = () => { $('encPass').value = genPassphrase(5); updatePassMeter(); toast('⚄ Passphrase forged — write it down / save it in the vault notes') }
+$('genPassBtn').onclick = () => { $('encPass').value = genPassphrase(5); updatePassMeter(); toast('⚄ Passphrase forged — write it down or seal it in the vault') }
 
 $('encryptBtn').onclick = async () => {
   try { await runEncrypt() } catch (e) {
@@ -848,48 +845,6 @@ $('clearLogsBtn').onclick = async () => {
   clearLogs(); await addLog('system', 'Audit log purged by operator'); renderLogs(); refreshStats(); toast('Logs purged')
 }
 
-/* ================= NOTES ================= */
-function renderNotes() {
-  const notes = getNotes()
-  $('notesList').innerHTML = notes.length ? notes.map((n) => `
-    <div class="card note-card mb" id="note-${n.id}">
-      <div class="row between"><h3 style="margin:0">&#9998; ${esc(n.title)}</h3><button class="btn sm danger" data-notedel="${n.id}">✕</button></div>
-      <div class="hint mt">Sealed ${esc(new Date(n.created).toLocaleString())} · ciphertext ${fmtBytes(Math.ceil(n.data.length * 0.75))} · AES-256-GCM</div>
-      <input type="password" class="mt" placeholder="Note passphrase to open…" id="np-${n.id}" autocomplete="off" />
-      <div class="row mt"><button class="btn sm" data-noteopen="${n.id}">🔓 Open note</button></div>
-      <div class="mt" data-noteout="${n.id}"></div>
-    </div>`).join('')
-    : '<div class="card"><div class="empty">No sealed notes yet.<br/>Create one on the left — only ciphertext is ever stored.</div></div>'
-  $('notesList').querySelectorAll('[data-noteopen]').forEach((b) => b.onclick = async () => {
-    const note = getNotes().find((x) => x.id === b.dataset.noteopen)
-    const pass = $('np-' + note.id).value
-    const out = document.querySelector(`[data-noteout="${note.id}"]`)
-    try {
-      const text = await decryptTextPass(note, pass)
-      out.innerHTML = `<div class="keybox" style="border-color:var(--green);color:var(--green-soft);white-space:pre-wrap">${esc(text)}</div>`
-      await addLog('note_opened', `Opened secure note "${note.title}"`)
-    } catch { out.innerHTML = '<div class="hint" style="color:var(--red)">✕ Wrong passphrase — note stays sealed.</div>'; addLog('error', `Failed to open note "${note.title}" (wrong passphrase)`) }
-  })
-  $('notesList').querySelectorAll('[data-notedel]').forEach((b) => b.onclick = async () => {
-    if (!await confirmAction('Delete note?', 'This note and its ciphertext will be permanently deleted from this device.', 'Delete note')) return
-    const notes2 = getNotes().filter((x) => x.id !== b.dataset.notedel)
-    saveNotes(notes2); await addLog('note_deleted', 'A secure note was deleted'); renderNotes(); refreshStats()
-  })
-}
-$('noteCreateBtn').onclick = async () => {
-  const title = $('noteTitle').value.trim(), pass = $('notePass').value, body = $('noteBody').value
-  if (!title) return toast('Give the note a title', true)
-  if (pass.length < 6) return toast('Note passphrase needs 6+ characters', true)
-  if (!body.trim()) return toast('Note content is empty', true)
-  const enc = await encryptTextPass(body, pass)
-  const notes = getNotes()
-  notes.unshift({ id: uid(), title, created: new Date().toISOString(), ...enc })
-  saveNotes(notes)
-  $('noteTitle').value = $('notePass').value = $('noteBody').value = ''
-  await addLog('note_created', `Sealed secure note "${title}" (AES-256-GCM under its own passphrase)`)
-  renderNotes(); refreshStats(); toast('✔ Note sealed — only ciphertext is stored')
-}
-
 /* ================= ARSENAL ================= */
 let rsaPair = null
 try { rsaPair = JSON.parse(localStorage.getItem('lb_rsa') || 'null') } catch { rsaPair = null }
@@ -983,10 +938,10 @@ $('fbClearBtn').onclick = async () => {
   toast('Firebase disconnected')
 }
 $('wipeBtn').onclick = async () => {
-  if (!await confirmAction('☠ WIPE EVERYTHING?', 'All local LockBit data (logs, vault & sealed keys, notes, Firebase config, RSA keys) will be permanently deleted from this device. Downloaded .lockbit files are unaffected.', '☠ Wipe it all')) return
+  if (!await confirmAction('☠ WIPE EVERYTHING?', 'All local LockBit data (logs, vault & sealed keys, Firebase config, RSA keys) will be permanently deleted from this device. Downloaded .lockbit files are unaffected.', '☠ Wipe it all')) return
   wipeAll(); localStorage.removeItem('lb_rsa')
   rsaPair = null; encFiles = []; decFiles = []
-  renderEncFiles(); renderDecInfo(); renderVault(); renderNotes(); renderFbSettings(); renderRsa()
+  renderEncFiles(); renderDecInfo(); renderVault(); renderFbSettings(); renderRsa()
   await addLog('system', 'Local LockBit data wiped by operator — fresh install state')
   refreshStats(); renderDashLogs(); showPage('dashboard')
   toast('Local data wiped')
