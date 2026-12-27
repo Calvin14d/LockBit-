@@ -205,3 +205,9 @@ tr:hover td{background:rgba(255,45,45,.03)}
 .pwd-passbox{flex:0 0 auto;font-family:var(--mono);color:var(--green-soft);letter-spacing:1px;font-size:13px}
 .pwd-actions{display:flex;gap:7px;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end}
 @media(max-width:700px){.pwd-row{flex-wrap:wrap}.pwd-actions{width:100%;justify-content:flex-start}.pwd-passbox{flex-basis:100%;order:3}}
+
+/* password vault inline edit */
+.pwd-editform{flex:1 1 auto;min-width:0}
+.pwd-edit-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+.pwd-edit-grid .full{grid-column:1/-1}
+@media(max-width:700px){.pwd-edit-grid{grid-template-columns:1fr}}
