@@ -99,8 +99,8 @@ window.addEventListener('hashchange', () => {
   if (window.lockbitShowPage) window.lockbitShowPage(n); else showPage(n)
 })
 
-/* ---------------- matrix rain ---------------- */
-(() => {
+/* ---------------- matrix rain (decorative — never fatal) ---------------- */
+try { (() => {
   const cv = $('matrix'); const ctx = cv.getContext('2d')
   const chars = 'アィウェオカキクケコサシスセソタチツテト0123456789ABCDEF<>/\\#*+='
   let cols = [], W, H
@@ -125,7 +125,7 @@ window.addEventListener('hashchange', () => {
   }
   ctx.fillStyle = '#060304'; ctx.fillRect(0, 0, innerWidth, innerHeight)
   requestAnimationFrame(draw)
-})()
+})() } catch (e) { console.warn('matrix rain disabled:', e && e.message) }
 
 /* ---------------- status / stats ---------------- */
 function fbBadgeText() { return isConfigured() ? `firebase · ${storedConfig().projectId}` : 'local demo' }
@@ -269,6 +269,16 @@ $('togglePassVis').onclick = () => { const i = $('encPass'); i.type = i.type ===
 $('genPassBtn').onclick = () => { $('encPass').value = genPassphrase(5); updatePassMeter(); toast('⚄ Passphrase forged — write it down / save it in the vault notes') }
 
 $('encryptBtn').onclick = async () => {
+  try { await runEncrypt() } catch (e) {
+    console.error(e)
+    $('encProgressWrap').style.display = ''
+    termLine($('encTerm'), '✕ FATAL: ' + e.message, 't-red')
+    $('encResults').innerHTML = '<div class="hint" style="color:var(--red)">✕ Encryption failed: ' + esc(e.message) + ' — screenshot this + the bottom-left badge for support.</div>'
+    const b = $('encryptBtn'); b.disabled = false; b.textContent = '⚿ Encrypt now'
+    if (window.__lbErr) window.__lbErr(e.message)
+  }
+}
+async function runEncrypt() {
   if (!encFiles.length) return toast('Stage at least one file or folder first', true)
   const algo = ALGOS[encState.algo]
   const passphrase = $('encPass').value
@@ -314,7 +324,7 @@ $('encryptBtn').onclick = async () => {
   } catch (err) {
     failed++
     termLine(term, '✕ ' + err.message, 't-red')
-    await addLog('error', 'Encryption failed: ' + err.message)
+    try { await addLog('error', 'Encryption failed: ' + err.message) } catch {}
   }
   // downloads
   const links = []
@@ -453,7 +463,7 @@ $('decryptBtn').onclick = async () => {
     }
   } catch (err) {
     termLine(term, '✕ ' + err.message, 't-red')
-    await addLog('error', 'Decryption failed: ' + err.message)
+    try { await addLog('error', 'Decryption failed: ' + err.message) } catch {}
     toast('✕ ' + err.message, true)
   }
   if (outputs.length) {
@@ -754,4 +764,4 @@ async function probeCrypto() {
   refreshStats(); renderDashLogs()
   const h0 = location.hash.slice(1).replace(/^page-/, '')
   if (PAGE_NAMES.includes(h0) && h0 !== 'dashboard') showPage(h0)
-})()
+})().catch((e) => { console.error(e); if (window.__lbErr) window.__lbErr(e.message) })
