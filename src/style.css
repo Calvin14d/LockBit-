@@ -275,5 +275,18 @@ tr.log-read td{opacity:.6}
 
 /* Public routes (/, /login, /signup): app shell fully hidden, body scroll locked —
    nothing from the studio can show or scroll behind the landing/login page. */
-body.lb-locked{overflow:hidden}
+body.lb-locked{overflow:hidden;scrollbar-width:none;-ms-overflow-style:none}
 body.lb-locked .sidebar,body.lb-locked .main,body.lb-locked #foot{display:none!important}
+/* No visible scrollbar anywhere on /, /login, /signup — viewport, gate
+   scroller, login card inner scroll and landing terminal all stay scrollable
+   (wheel/touch/trackpad) with the bar hidden in every browser. */
+html.lb-locked{overflow:hidden;scrollbar-width:none;-ms-overflow-style:none}
+html.lb-locked::-webkit-scrollbar,body.lb-locked::-webkit-scrollbar{display:none}
+html:has(body.lb-locked){scrollbar-width:none;-ms-overflow-style:none}
+html:has(body.lb-locked)::-webkit-scrollbar{display:none}
+body.lb-locked #authGate{scrollbar-width:none;-ms-overflow-style:none}
+body.lb-locked #authGate::-webkit-scrollbar{display:none!important;width:0;height:0}
+body.lb-locked .auth-card{scrollbar-width:none;-ms-overflow-style:none}
+body.lb-locked .auth-card::-webkit-scrollbar{display:none;width:0;height:0}
+body.lb-locked .term-body{scrollbar-width:none}
+body.lb-locked .term-body::-webkit-scrollbar{display:none;width:0;height:0}
