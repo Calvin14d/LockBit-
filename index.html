@@ -22,14 +22,14 @@
     <p>File Encryption Studio v1.0</p>
   </div>
   <nav class="nav" id="nav">
-    <button type="button" data-nav="dashboard" onclick="lockbitShowPage(\'dashboard\')" class="active"><span class="ic">&#8982;</span> Command Center</button>
-    <button type="button" data-nav="encrypt" onclick="lockbitShowPage(\'encrypt\')"><span class="ic">&#9919;</span> Encrypt</button>
-    <button type="button" data-nav="decrypt" onclick="lockbitShowPage(\'decrypt\')"><span class="ic">&#128275;</span> Decrypt</button>
-    <button type="button" data-nav="vault" onclick="lockbitShowPage(\'vault\')"><span class="ic">&#128273;</span> Key Vault <span class="badge" id="vaultBadge" style="display:none">!</span></button>
-    <button type="button" data-nav="logs" onclick="lockbitShowPage(\'logs\')"><span class="ic">&#9776;</span> Audit Logs <span class="badge" id="logsBadge" style="display:none;background:var(--green-dim)"></span></button>
-    <button type="button" data-nav="notes" onclick="lockbitShowPage(\'notes\')"><span class="ic">&#9998;</span> Secure Notes</button>
-    <button type="button" data-nav="tools" onclick="lockbitShowPage(\'tools\')"><span class="ic">&#9968;</span> Arsenal</button>
-    <button type="button" data-nav="settings" onclick="lockbitShowPage(\'settings\')"><span class="ic">&#9881;</span> Settings</button>
+    <a data-nav="dashboard" href="#page-dashboard" onclick="lockbitShowPage('dashboard')" class="active"><span class="ic">&#8982;</span> Command Center</a>
+    <a data-nav="encrypt" href="#page-encrypt" onclick="lockbitShowPage('encrypt')"><span class="ic">&#9919;</span> Encrypt</a>
+    <a data-nav="decrypt" href="#page-decrypt" onclick="lockbitShowPage('decrypt')"><span class="ic">&#128275;</span> Decrypt</a>
+    <a data-nav="vault" href="#page-vault" onclick="lockbitShowPage('vault')"><span class="ic">&#128273;</span> Key Vault <span class="badge" id="vaultBadge" style="display:none">!</span></a>
+    <a data-nav="logs" href="#page-logs" onclick="lockbitShowPage('logs')"><span class="ic">&#9776;</span> Audit Logs <span class="badge" id="logsBadge" style="display:none;background:var(--green-dim)"></span></a>
+    <a data-nav="notes" href="#page-notes" onclick="lockbitShowPage('notes')"><span class="ic">&#9998;</span> Secure Notes</a>
+    <a data-nav="tools" href="#page-tools" onclick="lockbitShowPage('tools')"><span class="ic">&#9968;</span> Arsenal</a>
+    <a data-nav="settings" href="#page-settings" onclick="lockbitShowPage('settings')"><span class="ic">&#9881;</span> Settings</a>
   </nav>
   <div class="side-foot">
     <div><span class="dot" id="cryptoDot"></span><span id="cryptoStatus">WebCrypto: probing…</span></div>
@@ -64,10 +64,10 @@
         <div class="card mb">
           <h3>// Quick strikes</h3>
           <div class="row">
-            <button class="btn primary" data-goto="encrypt" onclick="lockbitShowPage(\'encrypt\')">&#9919; Encrypt files / folder</button>
-            <button class="btn" data-goto="decrypt" onclick="lockbitShowPage(\'decrypt\')">&#128275; Decrypt a .lockbit</button>
-            <button class="btn" data-goto="vault" onclick="lockbitShowPage(\'vault\')">&#128273; Open vault</button>
-            <button class="btn" data-goto="notes" onclick="lockbitShowPage(\'notes\')">&#9998; New secure note</button>
+            <a class="btn primary" data-goto="encrypt" href="#page-encrypt" onclick="lockbitShowPage('encrypt')">&#9919; Encrypt files / folder</a>
+            <a class="btn" data-goto="decrypt" href="#page-decrypt" onclick="lockbitShowPage('decrypt')">&#128275; Decrypt a .lockbit</a>
+            <a class="btn" data-goto="vault" href="#page-vault" onclick="lockbitShowPage('vault')">&#128273; Open vault</a>
+            <a class="btn" data-goto="notes" href="#page-notes" onclick="lockbitShowPage('notes')">&#9998; New secure note</a>
           </div>
           <p class="hint mt">Tip: drag a whole folder onto the Encrypt page. LockBit walks it recursively, shows every path, then seals each file. Your source files are <b>never touched or deleted</b> — you receive new <span class="kbd">.lockbit</span> containers to download.</p>
         </div>
@@ -366,9 +366,9 @@
       <div class="card">
         <h3>&#128193; Volume Ops Desk</h3>
         <table>
-          <tr><td><b style="color:var(--green-soft)">VeraCrypt-style volume</b><br /><span class="hint">Sealed key volume → the Vault</span></td><td style="text-align:right"><button class="btn sm" data-goto="vault" onclick="lockbitShowPage(\'vault\')">Open vault</button></td></tr>
-          <tr><td><b style="color:var(--green-soft)">eCryptfs-style folder seal</b><br /><span class="hint">Recursive folder → .lockbit files</span></td><td style="text-align:right"><button class="btn sm" data-goto="encrypt" onclick="lockbitShowPage(\'encrypt\')">Encrypt folder</button></td></tr>
-          <tr><td><b style="color:var(--green-soft)">TrueCrypt legacy</b><br /><span class="hint">AES-256-CBC+HMAC containers still decrypt here</span></td><td style="text-align:right"><button class="btn sm" data-goto="decrypt" onclick="lockbitShowPage(\'decrypt\')">Open decrypt</button></td></tr>
+          <tr><td><b style="color:var(--green-soft)">VeraCrypt-style volume</b><br /><span class="hint">Sealed key volume → the Vault</span></td><td style="text-align:right"><a class="btn sm" data-goto="vault" href="#page-vault" onclick="lockbitShowPage('vault')">Open vault</a></td></tr>
+          <tr><td><b style="color:var(--green-soft)">eCryptfs-style folder seal</b><br /><span class="hint">Recursive folder → .lockbit files</span></td><td style="text-align:right"><a class="btn sm" data-goto="encrypt" href="#page-encrypt" onclick="lockbitShowPage('encrypt')">Encrypt folder</a></td></tr>
+          <tr><td><b style="color:var(--green-soft)">TrueCrypt legacy</b><br /><span class="hint">AES-256-CBC+HMAC containers still decrypt here</span></td><td style="text-align:right"><a class="btn sm" data-goto="decrypt" href="#page-decrypt" onclick="lockbitShowPage('decrypt')">Open decrypt</a></td></tr>
           <tr><td><b style="color:var(--green-soft)">GnuPG-style asymmetric</b><br /><span class="hint">RSA-OAEP lab (this page, top-left)</span></td><td style="text-align:right"><span class="chip cyan">↑ above</span></td></tr>
           <tr><td><b style="color:var(--green-soft)">OpenSSL-style bench</b><br /><span class="hint">SHA fingerprints &amp; cipher list</span></td><td style="text-align:right"><span class="chip cyan">↑ above</span></td></tr>
         </table>
@@ -414,6 +414,7 @@
   </section>
 </main>
 
+<div id="engineBadge">engine: inline …</div>
 <div id="toasts"></div>
 <div class="modal-back" id="modalBack">
   <div class="modal">
@@ -432,16 +433,29 @@
 <style>@media(max-width:900px){#foot{margin-left:0;padding:0 16px 26px}}</style>
 
 <script>
-/* LockBit inline navigation fallback: works instantly, even while/if the
-   ES-module bundle is still loading or fails. The module listens for the
-   'lockbit-page' event to do its heavier per-page rendering. */
+/* LockBit inline navigation: instant even if the module bundle is blocked.
+   Anchors + CSS :target below give a zero-JS fallback. */
+window.__lbGuard = false;
+window.__lbCurrent = 'dashboard';
 window.lockbitShowPage = function (name) {
+  window.__lbCurrent = name;
   document.querySelectorAll('.page').forEach(function (p) { p.classList.toggle('active', p.id === 'page-' + name); });
-  document.querySelectorAll('#nav button').forEach(function (b) { b.classList.toggle('active', b.dataset.nav === name); });
-  try { if (location.hash !== '#' + name) location.hash = name; } catch (e) {}
+  document.querySelectorAll('#nav [data-nav]').forEach(function (b) { b.classList.toggle('active', b.dataset.nav === name); });
+  try {
+    var target = '#page-' + name;
+    if (location.hash !== target) { window.__lbGuard = true; location.hash = target; }
+  } catch (e) {}
   window.scrollTo({ top: 0, behavior: 'smooth' });
   document.dispatchEvent(new CustomEvent('lockbit-page', { detail: name }));
+  var badge = document.getElementById('engineBadge');
+  if (badge && !window.__LOCKBIT_BOOTED__) badge.textContent = 'engine: inline fallback ✔ (module pending…)';
 };
+window.addEventListener('hashchange', function () {
+  if (window.__lbGuard) { window.__lbGuard = false; return; }
+  var hsh = (location.hash || '').replace(/^#/, '').replace(/^page-/, '');
+  var pages = ['dashboard', 'encrypt', 'decrypt', 'vault', 'logs', 'notes', 'tools', 'settings'];
+  if (pages.indexOf(hsh) >= 0 && hsh !== window.__lbCurrent) window.lockbitShowPage(hsh);
+});
 window.__LOCKBIT_BOOTED__ = false;
 document.addEventListener('change', function (e) {
   if (window.__LOCKBIT_BOOTED__) return;
