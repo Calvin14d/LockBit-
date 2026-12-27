@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>LockBit — File Encryption Studio</title>
-<meta name="description" content="LockBit: encrypt files & folders locally in your browser. AES-256-GCM, sealed key vault, audit logs, secure notes." />
+<meta name="description" content="LockBit: encrypt files & folders locally in your browser. AES-256-GCM, sealed key vault, audit logs." />
 <link rel="icon" type="image/png" href="/favicon.png" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&display=swap" rel="stylesheet" />
@@ -27,7 +27,6 @@
     <a data-nav="vault" href="#page-vault" onclick="lockbitShowPage('vault')"><span class="ic">&#128273;</span> Key Vault <span class="badge" id="vaultBadge" style="display:none">!</span></a>
     <a data-nav="passwords" href="#page-passwords" onclick="lockbitShowPage('passwords')"><span class="ic">&#128274;</span> Password Vault</a>
     <a data-nav="logs" href="#page-logs" onclick="lockbitShowPage('logs')"><span class="ic">&#9776;</span> Audit Logs <span class="badge" id="logsBadge" style="display:none;background:var(--green-dim)"></span></a>
-    <a data-nav="notes" href="#page-notes" onclick="lockbitShowPage('notes')"><span class="ic">&#9998;</span> Secure Notes</a>
     <a data-nav="tools" href="#page-tools" onclick="lockbitShowPage('tools')"><span class="ic">&#9968;</span> Arsenal</a>
     <a data-nav="settings" href="#page-settings" onclick="lockbitShowPage('settings')"><span class="ic">&#9881;</span> Settings</a>
   </nav>
@@ -41,10 +40,9 @@
     <p class="subtitle">Encrypt your own files &amp; folders <b style="color:var(--green-soft)">100% locally in this browser</b> — plaintext is never uploaded. Keys can be sealed in the vault, every operation lands in the audit-log database (local, plus optional Firebase sync).</p>
     <div class="marquee mb"><span>AES-256-GCM &nbsp;·&nbsp; PBKDF2-SHA256 200K ROUNDS &nbsp;·&nbsp; HMAC INTEGRITY &nbsp;·&nbsp; RSA-OAEP ASYMMETRIC LAB &nbsp;·&nbsp; ZERO PLAINTEXT UPLOAD &nbsp;·&nbsp; LOCAL-FIRST VAULT &nbsp;·&nbsp; AUDIT TRAIL ON EVERY OP &nbsp;·&nbsp; GOOGLE PASSWORD IMPORT &nbsp;·&nbsp;</span></div>
 
-    <div class="grid cols4 mb">
+    <div class="grid cols3 mb">
       <div class="card stat"><div class="num" id="statFiles">0</div><div class="lbl">Files Sealed</div><div class="sub">completed encryptions</div></div>
       <div class="card stat"><div class="num" id="statKeys">0</div><div class="lbl">Vault Keys</div><div class="sub">wrapped key entries</div></div>
-      <div class="card stat"><div class="num" id="statNotes">0</div><div class="lbl">Secure Notes</div><div class="sub">encrypted at rest</div></div>
       <div class="card stat"><div class="num" id="statLogs">0</div><div class="lbl">Audit Log Entries</div><div class="sub" id="statLogMode">local database</div></div>
     </div>
 
@@ -60,7 +58,6 @@
             <a class="btn primary" data-goto="encrypt" href="#page-encrypt" onclick="lockbitShowPage('encrypt')">&#9919; Encrypt files / folder</a>
             <a class="btn" data-goto="decrypt" href="#page-decrypt" onclick="lockbitShowPage('decrypt')">&#128275; Decrypt a .lockbit</a>
             <a class="btn" data-goto="vault" href="#page-vault" onclick="lockbitShowPage('vault')">&#128273; Open vault</a>
-            <a class="btn" data-goto="notes" href="#page-notes" onclick="lockbitShowPage('notes')">&#9998; New secure note</a>
           </div>
           <p class="hint mt">Tip: drag a whole folder onto the Encrypt page. LockBit walks it recursively, shows every path, then seals each file. Your source files are <b>never touched or deleted</b> — you receive new <span class="kbd">.lockbit</span> containers to download.</p>
         </div>
@@ -375,7 +372,7 @@
 
   <section class="page" id="page-logs">
     <h2 class="page-title"><span class="pre">tail -f</span> /var/log/lockbit.log</h2>
-    <p class="subtitle">The audit-log database. Every encrypt / decrypt / vault / notes / tools operation is recorded with timestamp, algorithm and file metadata (never file contents or keys). Stored locally in the browser and — once you connect Firebase in Settings — mirrored to Firestore collection <span class="kbd">lockbit_logs</span>.</p>
+    <p class="subtitle">The audit-log database. Every encrypt / decrypt / vault / tools operation is recorded with timestamp, algorithm and file metadata (never file contents or keys). Stored locally in the browser and — once you connect Firebase in Settings — mirrored to Firestore collection <span class="kbd">lockbit_logs</span>.</p>
     <div class="card">
       <div class="row between mb">
         <h3 style="margin:0">// Database — <span id="logsMode">local</span></h3>
@@ -389,32 +386,11 @@
         <select id="logFilter" style="width:auto">
           <option value="">All events</option>
           <option value="encrypt">Encrypt</option><option value="decrypt">Decrypt</option>
-          <option value="vault">Vault</option><option value="note">Notes</option>
+          <option value="vault">Vault</option>
           <option value="key">Keys</option><option value="error">Errors</option><option value="system">System</option>
         </select>
       </div>
       <div id="logsTableWrap"></div>
-    </div>
-  </section>
-
-  <!-- ============ NOTES ============ -->
-  <section class="page" id="page-notes">
-    <h2 class="page-title"><span class="pre">cat &gt;</span> secure-notes</h2>
-    <p class="subtitle">A private notebook for <b style="color:var(--green-soft)">your own</b> sensitive text — recovery codes, credentials hints, anything. Each note is AES-256-GCM encrypted under its own passphrase (PBKDF2-SHA256). Only ciphertext is stored, here and anywhere it syncs.</p>
-    <div class="grid cols2">
-      <div class="card">
-        <h3>// New encrypted note</h3>
-        <label class="f" for="noteTitle">Title</label>
-        <input type="text" id="noteTitle" placeholder="e.g. USB backup codes — drive 2" />
-        <label class="f" for="notePass">Note passphrase</label>
-        <input type="password" id="notePass" placeholder="Passphrase for this note only" autocomplete="new-password" />
-        <label class="f" for="noteBody">Content</label>
-        <textarea id="noteBody" style="min-height:150px" placeholder="Write the secret text here. It will be encrypted before storage…"></textarea>
-        <button class="btn primary mt" id="noteCreateBtn">&#9998; Seal note</button>
-      </div>
-      <div>
-        <div id="notesList"></div>
-      </div>
     </div>
   </section>
 
@@ -486,7 +462,7 @@
   <!-- ============ SETTINGS ============ -->
   <section class="page" id="page-settings">
     <h2 class="page-title"><span class="pre">./</span>lockbit --configure</h2>
-    <p class="subtitle">Connect Firebase to mirror the audit-log database to Firestore, or keep everything on-device. Keys, notes and file contents are <b style="color:var(--green-soft)">never</b> sent to Firebase by this app — only log metadata (event type, algorithm, file names you choose to log, timestamps).</p>
+    <p class="subtitle">Connect Firebase to mirror the audit-log database to Firestore, or keep everything on-device. Keys and file contents are <b style="color:var(--green-soft)">never</b> sent to Firebase by this app — only log metadata (event type, algorithm, file names you choose to log, timestamps).</p>
     <div class="grid cols2">
       <div class="card">
         <h3>// Firebase — Firestore log sync</h3>
@@ -512,7 +488,7 @@
         </div>
         <div class="card" style="border-color:var(--red)">
           <h3 style="color:var(--red)">// Danger zone</h3>
-          <p class="hint" style="margin-top:0">Wipe <b>all</b> local LockBit data on this device: audit logs, vault + sealed keys, encrypted notes, and saved Firebase config. This cannot be undone. Files you already downloaded (.lockbit / keyfiles) are not affected.</p>
+          <p class="hint" style="margin-top:0">Wipe <b>all</b> local LockBit data on this device: audit logs, vault + sealed keys, and saved Firebase config. This cannot be undone. Files you already downloaded (.lockbit / keyfiles) are not affected.</p>
           <button class="btn danger" id="wipeBtn">☠ Wipe everything</button>
         </div>
       </div>
@@ -566,7 +542,7 @@ window.lockbitShowPage = function (name) {
 window.addEventListener('hashchange', function () {
   if (window.__lbGuard) { window.__lbGuard = false; return; }
   var hsh = (location.hash || '').replace(/^#/, '').replace(/^page-/, '');
-  var pages = ['dashboard', 'encrypt', 'decrypt', 'vault', 'passwords', 'logs', 'notes', 'tools', 'settings'];
+  var pages = ['dashboard', 'encrypt', 'decrypt', 'vault', 'passwords', 'logs', 'tools', 'settings'];
   if (pages.indexOf(hsh) >= 0 && hsh !== window.__lbCurrent) window.lockbitShowPage(hsh);
 });
 window.__LOCKBIT_BOOTED__ = false;
