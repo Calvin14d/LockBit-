@@ -1,3 +1,4 @@
+import './style.css'
 import {
   ALGOS, encryptContainer, decryptContainer, parseContainer, sha256Hex,
   fmtBytes, downloadBytes, uid,
