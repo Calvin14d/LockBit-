@@ -35,7 +35,7 @@ export function onLog(fn) { listeners.add(fn); return () => listeners.delete(fn)
 export function getLogs() { return get('lb_logs', []) }
 
 export async function addLog(type, detail, meta = {}) {
-  const entry = { id: uid(), ts: new Date().toISOString(), type, detail, ...meta }
+  const entry = { id: uid(), ts: new Date().toISOString(), type, detail, read: false, ...meta }
   const logs = getLogs()
   logs.unshift(entry)
   set('lb_logs', logs.slice(0, 800))
@@ -49,6 +49,18 @@ export async function addLog(type, detail, meta = {}) {
   return entry
 }
 export function clearLogs() { set('lb_logs', []) }
+export function setLogRead(id, read) {
+  const logs = getLogs()
+  const e = logs.find((l) => l.id === id)
+  if (e) { e.read = !!read; set('lb_logs', logs.slice(0, 800)) }
+  return e || null
+}
+export function markAllLogsRead() {
+  const logs = getLogs()
+  logs.forEach((l) => { l.read = true })
+  set('lb_logs', logs.slice(0, 800))
+}
+export function unreadLogCount() { return getLogs().filter((l) => !l.read).length }
 
 /* ---------------- Key vault ---------------- */
 let masterKey = null
