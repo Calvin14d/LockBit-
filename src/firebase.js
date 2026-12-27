@@ -2,9 +2,24 @@
    Config sources (first hit wins):
    1) Settings page (stored in localStorage: lb_firebase_config)
    2) .env  VITE_FIREBASE_* variables (see .env.example)
-   If neither is set, LockBit runs fully local (“Local Demo” mode). */
+   3) Bundled default project (below) — used when 1+2 are empty.
+   (Firebase web config values are public identifiers; Firestore security
+   rules — see firestore.rules — are what actually protect the data.) */
 
 const LS_KEY = 'lb_firebase_config'
+
+/* Bundled default Firebase project for this deployment. A config saved in
+   Settings (localStorage) or provided via VITE_FIREBASE_* env vars takes
+   precedence over this default. */
+const DEFAULT_CONFIG = {
+  apiKey: 'AIzaSyDoaXNqB1WlfRlfiRvk051T3S9BgMtIQZQ',
+  authDomain: 'lockbit-f069d.firebaseapp.com',
+  projectId: 'lockbit-f069d',
+  storageBucket: 'lockbit-f069d.firebasestorage.app',
+  messagingSenderId: '420027806980',
+  appId: '1:420027806980:web:cfd8605bf44ffdbd150c51',
+  measurementId: 'G-Z4TCVJVELP',
+}
 
 export function storedConfig() {
   try {
@@ -20,7 +35,7 @@ export function storedConfig() {
     messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
     appId: env.VITE_FIREBASE_APP_ID || '',
   }
-  return cfg.apiKey && cfg.projectId ? cfg : null
+  return cfg.apiKey && cfg.projectId ? cfg : DEFAULT_CONFIG
 }
 export function saveConfig(cfg) {
   if (cfg) localStorage.setItem(LS_KEY, JSON.stringify(cfg))
