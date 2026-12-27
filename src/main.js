@@ -266,7 +266,13 @@ function updatePassMeter() {
 }
 $('encPass').addEventListener('input', updatePassMeter)
 $('togglePassVis').onclick = () => { const i = $('encPass'); i.type = i.type === 'password' ? 'text' : 'password' }
-$('genPassBtn').onclick = () => { $('encPass').value = genPassphrase(5); updatePassMeter(); toast('⚄ Passphrase forged — write it down or seal it in the vault') }
+$('genPassBtn').onclick = async () => {
+  const forged = genPassphrase(5)
+  $('encPass').value = forged; updatePassMeter()
+  const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  const stored = await pwdStoreGenerated(forged, 'LockBit passphrase · ' + stamp, '', '', 'Auto-saved from Encrypt page generator')
+  toast(stored ? '⚄ Passphrase forged & sealed in Password Vault' : '⚄ Passphrase forged — unlock the Password Vault to auto-store generated passwords')
+}
 
 $('encryptBtn').onclick = async () => {
   try { await runEncrypt() } catch (e) {
@@ -903,6 +909,20 @@ $('forgeBtn').onclick = () => {
 $('forgeCopyBtn').onclick = () => copyText($('forgeOut').textContent, 'Forged password copied')
 $('diceBtn').onclick = () => { $('diceOut').textContent = genPassphrase(5) }
 $('diceCopyBtn').onclick = () => copyText($('diceOut').textContent, 'Passphrase copied')
+$('forgeStoreBtn').onclick = async () => {
+  const pw = $('forgeOut').textContent.trim()
+  if (!pw || pw.startsWith('—')) { toast('Forge a password first', true); return }
+  const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  const stored = await pwdStoreGenerated(pw, 'Generated password · ' + stamp, '', '', 'Saved from Arsenal Password Forge')
+  toast(stored ? '✔ Stored in Password Vault' : '⚠ Password Vault is locked — unlock it (Password Vault tab) to store', !stored)
+}
+$('diceStoreBtn').onclick = async () => {
+  const pw = $('diceOut').textContent.trim()
+  if (!pw || pw.startsWith('—')) { toast('Roll a passphrase first', true); return }
+  const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  const stored = await pwdStoreGenerated(pw, 'Diceware passphrase · ' + stamp, '', '', 'Saved from Arsenal diceware roller')
+  toast(stored ? '✔ Stored in Password Vault' : '⚠ Password Vault is locked — unlock it (Password Vault tab) to store', !stored)
+}
 
 /* ================= SETTINGS / FIREBASE ================= */
 function renderFbSettings() {
@@ -991,6 +1011,16 @@ let pwdLockAt = 0
 let pwdTimerInt = null
 
 function pwdMsg(id, text) { const el = $(id); if (el) el.textContent = text || '' }
+
+/* Store a just-generated password into the vault (only when unlocked). Returns true when sealed. */
+async function pwdStoreGenerated(password, name, url, username, note) {
+  if (!password || !pwdIsUnlocked()) return false
+  try {
+    await pwdAddEntries([{ name: name || 'Generated password', url: url || '', username: username || '', password, note: note || '' }], 'generated')
+    await addLog('password_generated_stored', `Stored generated password "${name || 'Generated password'}" in Password Vault`)
+    return true
+  } catch { return false }
+}
 
 function renderPasswords() {
   const has = pwdHasVault()
@@ -1199,6 +1229,26 @@ $('pwdChangeBtn').onclick = async () => {
     await addLog('password_passphrase_changed', 'Password vault passphrase changed (re-sealed with fresh salt)')
     toast('Passphrase changed')
   } catch (e) { pwdMsg('pwdChangeMsg', '⚠ ' + e.message) }
+}
+
+/* ---- in-vault password generator: forge + seal with full details ---- */
+function pgGenerate() {
+  return genPassword(+$('pgLen').value, { digits: $('pgDigits').checked, symbols: $('pgSymbols').checked })
+}
+$('pgGenBtn').onclick = () => { $('pgOut').value = pgGenerate(); pwdMsg('pgMsg', '') }
+$('pgCopyBtn').onclick = () => {
+  if (!$('pgOut').value) { toast('Generate a password first', true); return }
+  copyText($('pgOut').value, 'Generated password copied')
+}
+$('pgStoreBtn').onclick = async () => {
+  const pw = $('pgOut').value || pgGenerate()
+  $('pgOut').value = pw
+  const name = $('pgName').value.trim() || 'Generated password'
+  const stored = await pwdStoreGenerated(pw, name, $('pgUrl').value.trim(), $('pgUser').value.trim(), $('pgNote').value.trim())
+  if (!stored) { pwdMsg('pgMsg', '⚠ Password Vault is locked — unlock it first. The generated password is shown above; copy it somewhere safe.'); return }
+  pwdMsg('pgMsg', '✔ Sealed in vault as "' + name + '" — see the credentials list below (Reveal / Copy).')
+  renderPwdEntries()
+  toast('✔ Password generated & stored in vault')
 }
 
 renderPasswords()
