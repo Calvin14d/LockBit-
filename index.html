@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>LockBit — File Encryption Studio</title>
 <meta name="description" content="LockBit: encrypt files & folders locally in your browser. AES-256-GCM, sealed key vault, audit logs, secure notes." />
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23060606'/%3E%3Ctext x='32' y='44' font-size='34' text-anchor='middle' fill='%2300ff41' font-family='monospace' font-weight='bold'%3EL%3C/text%3E%3C/svg%3E" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23060606'/%3E%3Ctext x='32' y='44' font-size='34' text-anchor='middle' fill='%23ff2a2a' font-family='monospace' font-weight='bold'%3EL%3C/text%3E%3C/svg%3E" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&display=swap" rel="stylesheet" />
 <script type="module" src="/src/main.js"></script>
@@ -22,20 +22,21 @@
     <p>File Encryption Studio v1.0</p>
   </div>
   <nav class="nav" id="nav">
-    <button data-nav="dashboard" class="active"><span class="ic">&#8982;</span> Command Center</button>
-    <button data-nav="encrypt"><span class="ic">&#9919;</span> Encrypt</button>
-    <button data-nav="decrypt"><span class="ic">&#128275;</span> Decrypt</button>
-    <button data-nav="vault"><span class="ic">&#128273;</span> Key Vault <span class="badge" id="vaultBadge" style="display:none">!</span></button>
-    <button data-nav="logs"><span class="ic">&#9776;</span> Audit Logs <span class="badge" id="logsBadge" style="display:none;background:var(--green-dim)"></span></button>
-    <button data-nav="notes"><span class="ic">&#9998;</span> Secure Notes</button>
-    <button data-nav="tools"><span class="ic">&#9968;</span> Arsenal</button>
-    <button data-nav="settings"><span class="ic">&#9881;</span> Settings</button>
+    <button type="button" data-nav="dashboard" onclick="lockbitShowPage(\'dashboard\')" class="active"><span class="ic">&#8982;</span> Command Center</button>
+    <button type="button" data-nav="encrypt" onclick="lockbitShowPage(\'encrypt\')"><span class="ic">&#9919;</span> Encrypt</button>
+    <button type="button" data-nav="decrypt" onclick="lockbitShowPage(\'decrypt\')"><span class="ic">&#128275;</span> Decrypt</button>
+    <button type="button" data-nav="vault" onclick="lockbitShowPage(\'vault\')"><span class="ic">&#128273;</span> Key Vault <span class="badge" id="vaultBadge" style="display:none">!</span></button>
+    <button type="button" data-nav="logs" onclick="lockbitShowPage(\'logs\')"><span class="ic">&#9776;</span> Audit Logs <span class="badge" id="logsBadge" style="display:none;background:var(--green-dim)"></span></button>
+    <button type="button" data-nav="notes" onclick="lockbitShowPage(\'notes\')"><span class="ic">&#9998;</span> Secure Notes</button>
+    <button type="button" data-nav="tools" onclick="lockbitShowPage(\'tools\')"><span class="ic">&#9968;</span> Arsenal</button>
+    <button type="button" data-nav="settings" onclick="lockbitShowPage(\'settings\')"><span class="ic">&#9881;</span> Settings</button>
   </nav>
   <div class="side-foot">
     <div><span class="dot" id="cryptoDot"></span><span id="cryptoStatus">WebCrypto: probing…</span></div>
     <div><span class="dot" id="fbDot"></span><span id="fbStatus">Firebase: local demo</span></div>
     <div><span class="dot" id="vaultDot" style="background:var(--amber);box-shadow:0 0 8px var(--amber)"></span><span id="vaultStatus">Vault: locked</span></div>
-    <div style="margin-top:8px;color:#3f5a3f">ENCRYPT LOCALLY · OWN FILES ONLY</div>
+    <div><span class="dot" id="jsDot"></span><span id="jsStatus">UI engine: inline fallback</span></div>
+    <div style="margin-top:8px;color:#6b4a4a">ENCRYPT LOCALLY · OWN FILES ONLY</div>
   </div>
 </aside>
 
@@ -56,17 +57,17 @@
 
     <div class="grid cols2">
       <div class="term">
-        <div class="term-head"><span class="tdot" style="background:#ff2a2a"></span><span class="tdot" style="background:#ffb000"></span><span class="tdot" style="background:#00ff41"></span><span style="margin-left:6px">lockbit@studio — boot sequence</span></div>
+        <div class="term-head"><span class="tdot" style="background:#ff2a2a"></span><span class="tdot" style="background:#ffb000"></span><span class="tdot" style="background:#ff2a2a"></span><span style="margin-left:6px">lockbit@studio — boot sequence</span></div>
         <div class="term-body" id="bootTerm"></div>
       </div>
       <div>
         <div class="card mb">
           <h3>// Quick strikes</h3>
           <div class="row">
-            <button class="btn primary" data-goto="encrypt">&#9919; Encrypt files / folder</button>
-            <button class="btn" data-goto="decrypt">&#128275; Decrypt a .lockbit</button>
-            <button class="btn" data-goto="vault">&#128273; Open vault</button>
-            <button class="btn" data-goto="notes">&#9998; New secure note</button>
+            <button class="btn primary" data-goto="encrypt" onclick="lockbitShowPage(\'encrypt\')">&#9919; Encrypt files / folder</button>
+            <button class="btn" data-goto="decrypt" onclick="lockbitShowPage(\'decrypt\')">&#128275; Decrypt a .lockbit</button>
+            <button class="btn" data-goto="vault" onclick="lockbitShowPage(\'vault\')">&#128273; Open vault</button>
+            <button class="btn" data-goto="notes" onclick="lockbitShowPage(\'notes\')">&#9998; New secure note</button>
           </div>
           <p class="hint mt">Tip: drag a whole folder onto the Encrypt page. LockBit walks it recursively, shows every path, then seals each file. Your source files are <b>never touched or deleted</b> — you receive new <span class="kbd">.lockbit</span> containers to download.</p>
         </div>
@@ -98,16 +99,16 @@
       <label class="f" for="targetPath">Target path label (optional — for your records)</label>
       <input type="text" id="targetPath" placeholder="e.g. C:\Users\you\Documents\Private  or  ~/private-media" />
       <div class="hint mt" id="detectedPath" style="display:none"></div>
-      <div class="dropzone mt" id="dropzone">
+      <label class="dropzone mt" id="dropzone" for="filePicker">
         <div class="dz-ic">&#128193;</div>
         <p><b style="color:var(--green-soft)">Drop files or a folder here</b> — or click to browse</p>
         <p>Folders are walked recursively · paths shown below before anything runs</p>
-      </div>
+      </label>
       <input type="file" id="filePicker" multiple hidden />
       <input type="file" id="folderPicker" multiple hidden webkitdirectory directory />
       <div class="row mt">
-        <button class="btn sm" id="browseFiles">&#128196; Select files</button>
-        <button class="btn sm" id="browseFolder">&#128193; Select folder</button>
+        <button type="button" class="btn sm" id="browseFiles" onclick="document.getElementById('filePicker').click()">&#128196; Select files</button>
+        <button type="button" class="btn sm" id="browseFolder" onclick="document.getElementById('folderPicker').click()">&#128193; Select folder</button>
         <button class="btn sm danger" id="clearFiles">✕ Clear list</button>
         <span class="hint" id="encCount" style="margin-left:auto"></span>
       </div>
@@ -157,7 +158,7 @@
       </div>
       <div id="encProgressWrap" style="display:none" class="mt">
         <div class="progress-wrap"><div class="pbar"><i id="encBar"></i><span class="plabel" id="encBarLabel">0%</span></div></div>
-        <div class="term mt"><div class="term-head"><span class="tdot" style="background:#00ff41"></span> encryption pipeline — live</div>
+        <div class="term mt"><div class="term-head"><span class="tdot" style="background:#ff2a2a"></span> encryption pipeline — live</div>
         <div class="term-body" id="encTerm" style="min-height:110px"></div></div>
       </div>
       <div id="encResults" class="mt"></div>
@@ -170,11 +171,11 @@
     <p class="subtitle">Open a <span class="kbd">.lockbit</span> container made by this studio. Supply the passphrase or raw key it was sealed with — or pick the key from your unlocked vault. Decryption verifies the SHA-256 fingerprint before handing files back.</p>
     <div class="card mb">
       <h3>// Container</h3>
-      <div class="dropzone" id="decDropzone">
+      <label class="dropzone" id="decDropzone" for="decPicker">
         <div class="dz-ic">&#128274;</div>
         <p><b style="color:var(--green-soft)">Drop .lockbit files here</b> — or click to browse</p>
         <p id="decFileHint">Nothing selected yet</p>
-      </div>
+      </label>
       <input type="file" id="decPicker" multiple hidden accept=".lockbit,.lkbt,.bin" />
       <div id="decInfo" class="mt"></div>
     </div>
@@ -207,7 +208,7 @@
         <button class="btn primary" id="decryptBtn">&#128275; Decrypt &amp; download</button>
         <div id="decProgressWrap" style="display:none" class="mt">
           <div class="progress-wrap"><div class="pbar"><i id="decBar"></i><span class="plabel" id="decBarLabel">0%</span></div></div>
-          <div class="term mt"><div class="term-head"><span class="tdot" style="background:#00e5ff"></span> decryption pipeline — live</div>
+          <div class="term mt"><div class="term-head"><span class="tdot" style="background:#ff9a1f"></span> decryption pipeline — live</div>
           <div class="term-body" id="decTerm" style="min-height:100px"></div></div>
         </div>
         <div id="decResults" class="mt"></div>
@@ -365,9 +366,9 @@
       <div class="card">
         <h3>&#128193; Volume Ops Desk</h3>
         <table>
-          <tr><td><b style="color:var(--green-soft)">VeraCrypt-style volume</b><br /><span class="hint">Sealed key volume → the Vault</span></td><td style="text-align:right"><button class="btn sm" data-goto="vault">Open vault</button></td></tr>
-          <tr><td><b style="color:var(--green-soft)">eCryptfs-style folder seal</b><br /><span class="hint">Recursive folder → .lockbit files</span></td><td style="text-align:right"><button class="btn sm" data-goto="encrypt">Encrypt folder</button></td></tr>
-          <tr><td><b style="color:var(--green-soft)">TrueCrypt legacy</b><br /><span class="hint">AES-256-CBC+HMAC containers still decrypt here</span></td><td style="text-align:right"><button class="btn sm" data-goto="decrypt">Open decrypt</button></td></tr>
+          <tr><td><b style="color:var(--green-soft)">VeraCrypt-style volume</b><br /><span class="hint">Sealed key volume → the Vault</span></td><td style="text-align:right"><button class="btn sm" data-goto="vault" onclick="lockbitShowPage(\'vault\')">Open vault</button></td></tr>
+          <tr><td><b style="color:var(--green-soft)">eCryptfs-style folder seal</b><br /><span class="hint">Recursive folder → .lockbit files</span></td><td style="text-align:right"><button class="btn sm" data-goto="encrypt" onclick="lockbitShowPage(\'encrypt\')">Encrypt folder</button></td></tr>
+          <tr><td><b style="color:var(--green-soft)">TrueCrypt legacy</b><br /><span class="hint">AES-256-CBC+HMAC containers still decrypt here</span></td><td style="text-align:right"><button class="btn sm" data-goto="decrypt" onclick="lockbitShowPage(\'decrypt\')">Open decrypt</button></td></tr>
           <tr><td><b style="color:var(--green-soft)">GnuPG-style asymmetric</b><br /><span class="hint">RSA-OAEP lab (this page, top-left)</span></td><td style="text-align:right"><span class="chip cyan">↑ above</span></td></tr>
           <tr><td><b style="color:var(--green-soft)">OpenSSL-style bench</b><br /><span class="hint">SHA fingerprints &amp; cipher list</span></td><td style="text-align:right"><span class="chip cyan">↑ above</span></td></tr>
         </table>
@@ -425,9 +426,31 @@
   </div>
 </div>
 
-<footer style="position:relative;z-index:1;margin-left:264px;padding:0 34px 26px" id="foot">
+<footer style="position:relative;z-index:1;margin-left:292px;padding:0 34px 26px" id="foot">
   <div class="hint">LOCKBIT · local-first encryption studio · encrypt only files you own or are authorised to protect · no plaintext ever leaves your browser</div>
 </footer>
 <style>@media(max-width:900px){#foot{margin-left:0;padding:0 16px 26px}}</style>
+
+<script>
+/* LockBit inline navigation fallback: works instantly, even while/if the
+   ES-module bundle is still loading or fails. The module listens for the
+   'lockbit-page' event to do its heavier per-page rendering. */
+window.lockbitShowPage = function (name) {
+  document.querySelectorAll('.page').forEach(function (p) { p.classList.toggle('active', p.id === 'page-' + name); });
+  document.querySelectorAll('#nav button').forEach(function (b) { b.classList.toggle('active', b.dataset.nav === name); });
+  try { if (location.hash !== '#' + name) location.hash = name; } catch (e) {}
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  document.dispatchEvent(new CustomEvent('lockbit-page', { detail: name }));
+};
+window.__LOCKBIT_BOOTED__ = false;
+document.addEventListener('change', function (e) {
+  if (window.__LOCKBIT_BOOTED__) return;
+  if (e.target && e.target.id === 'filePicker') {
+    var n = e.target.files ? e.target.files.length : 0;
+    var el = document.getElementById('encCount');
+    if (el) el.textContent = n ? (n + ' file(s) selected — if staging does not appear, hard-refresh (Ctrl+Shift+R)') : '';
+  }
+});
+</script>
 </body>
 </html>
