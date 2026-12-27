@@ -69,6 +69,7 @@ function setBar(barId, labelId, pct) {
 let currentPage = 'dashboard'
 function showPage(name) {
   currentPage = name
+  try { if (location.hash !== '#' + name) location.hash = name } catch (e) { /* SSR/no-window */ }
   document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.id === 'page-' + name))
   document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.nav === name))
   window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -79,10 +80,22 @@ function showPage(name) {
   if (name === 'settings') renderFbSettings()
   if (name === 'dashboard') { refreshStats(); renderDashLogs() }
 }
-document.querySelectorAll('#nav button').forEach((b) => b.onclick = () => showPage(b.dataset.nav))
-document.addEventListener('click', (e) => {
-  const g = e.target.closest('[data-goto]')
-  if (g) showPage(g.dataset.goto)
+/* Navigation clicks are handled instantly by the inline lockbitShowPage()
+   in index.html (works even if this module is slow/failed). The module
+   listens for its 'lockbit-page' event to run per-page rendering. */
+const PAGE_NAMES = ['dashboard', 'encrypt', 'decrypt', 'vault', 'logs', 'notes', 'tools', 'settings']
+function renderPageExtras(name) {
+  if (name === 'logs') renderLogs()
+  if (name === 'vault') renderVault()
+  if (name === 'notes') renderNotes()
+  if (name === 'decrypt') fillDecryptVault()
+  if (name === 'settings') renderFbSettings()
+  if (name === 'dashboard') { refreshStats(); renderDashLogs() }
+}
+document.addEventListener('lockbit-page', (e) => { currentPage = e.detail; renderPageExtras(e.detail) })
+window.addEventListener('hashchange', () => {
+  const n = location.hash.slice(1)
+  if (PAGE_NAMES.includes(n) && n !== currentPage && window.lockbitShowPage) window.lockbitShowPage(n)
 })
 
 /* ---------------- matrix rain ---------------- */
@@ -101,15 +114,15 @@ document.addEventListener('click', (e) => {
     requestAnimationFrame(draw)
     if (t - last < 55) return
     last = t
-    ctx.fillStyle = 'rgba(4,6,4,0.16)'; ctx.fillRect(0, 0, W, H)
-    ctx.font = '14px monospace'; ctx.fillStyle = '#00ff41'
+    ctx.fillStyle = 'rgba(6,3,3,0.16)'; ctx.fillRect(0, 0, W, H)
+    ctx.font = '14px monospace'; ctx.fillStyle = '#ff2a2a'
     cols.forEach((c, i) => {
       ctx.fillText(chars[Math.floor(Math.random() * chars.length)], i * 16, c.y * 16)
       c.y += c.s
       if (c.y * 16 > H && Math.random() > 0.975) c.y = 0
     })
   }
-  ctx.fillStyle = '#040604'; ctx.fillRect(0, 0, innerWidth, innerHeight)
+  ctx.fillStyle = '#060304'; ctx.fillRect(0, 0, innerWidth, innerHeight)
   requestAnimationFrame(draw)
 })()
 
@@ -225,9 +238,9 @@ function renderEncFiles() {
   dp.textContent = root ? `▣ Detected root folder: "${root}" — label your path above if you wish; paths listed are exactly what will be encrypted.`
     : '▣ Files staged individually (no folder root detected).'
 }
-$('browseFiles').onclick = () => $('filePicker').click()
-$('browseFolder').onclick = () => $('folderPicker').click()
-$('dropzone').onclick = () => $('filePicker').click()
+/* Select-files / Select-folder buttons use inline onclick in index.html and
+   the dropzones are <label for=...> — both open the native picker directly
+   on the user's click gesture, with or without this module. */
 $('filePicker').onchange = (e) => { addEncFiles([...e.target.files]); e.target.value = '' }
 $('folderPicker').onchange = (e) => { addEncFiles([...e.target.files]); e.target.value = '' }
 $('clearFiles').onclick = () => { encFiles = []; renderEncFiles() }
@@ -367,7 +380,6 @@ async function renderDecInfo() {
   }
   $('decInfo').innerHTML = `<table><tr><th>Container</th><th>Algorithm</th><th>Header intel</th></tr>${rows}</table>`
 }
-$('decDropzone').onclick = () => $('decPicker').click()
 $('decPicker').onchange = (e) => { addDecFiles([...e.target.files]); e.target.value = '' }
 for (const ev of ['dragover', 'dragenter']) $('decDropzone').addEventListener(ev, (e) => { e.preventDefault(); $('decDropzone').classList.add('dragging') })
 for (const ev of ['dragleave', 'drop']) $('decDropzone').addEventListener(ev, (e) => { e.preventDefault(); $('decDropzone').classList.remove('dragging') })
@@ -721,6 +733,8 @@ async function probeCrypto() {
   }
 }
 ;(async function boot() {
+  window.__LOCKBIT_BOOTED__ = true
+  const jsEl = $('jsStatus'); if (jsEl) jsEl.textContent = 'UI engine: full module online'
   renderAlgoPicker(); setEncKeyMode('passphrase'); setDecMode('passphrase')
   renderVaultEntries(); renderRsa(); renderFbSettings(); refreshStats(); renderDashLogs()
   await probeCrypto(); refreshChrome()
@@ -736,4 +750,6 @@ async function probeCrypto() {
     ['root@lockbit:~# awaiting orders, operator_ █', 't-green', 18],
   ])
   refreshStats(); renderDashLogs()
+  const h0 = location.hash.slice(1)
+  if (PAGE_NAMES.includes(h0) && h0 !== 'dashboard') showPage(h0)
 })()
