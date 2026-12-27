@@ -10,7 +10,7 @@ import {
   vaultSetup, vaultUnlock, vaultLock, vaultSealKey, vaultRevealKey,
   vaultKeyForFingerprint, vaultDeleteEntry, wipeAll, setScope, migrateLegacyToScope, setLogs, setLogRead, markAllLogsRead,
 } from './store.js'
-import { storedConfig, saveConfig, isConfigured, testConnection, fetchPasswordBlob, fetchUserLogs, startAuthWatch, onAuthChange, signInEmail, signUpEmail, signInGoogle, signInGitHub, signInAnon, signOutUser, authErrorMessage, setLogReadCloud, markAllLogsReadCloud, sendReset } from './firebase.js'
+import { storedConfig, saveConfig, isConfigured, testConnection, fetchPasswordBlob, fetchUserLogs, startAuthWatch, onAuthChange, signInEmail, signUpEmail, signInGoogle, signInGitHub, signInAnon, signOutUser, consumeRedirectResult, authErrorMessage, setLogReadCloud, markAllLogsReadCloud, sendReset } from './firebase.js'
 import { pwdHasVault, pwdIsUnlocked, pwdCreateVault, pwdUnlock, pwdLock, pwdList, pwdAddEntries, pwdRemoveEntry, pwdChangePassphrase, pwdUpdateEntry, pwdExportBackup, pwdImportBackup, pwdToCsv, parsePasswordCsv, pwdSetScope, pwdMigrateLegacy } from './passvault.js'
 import JSZip from 'jszip'
 
@@ -1530,7 +1530,13 @@ function wireAuth() {
     try { await sendReset(email); authMsg('✔ Password reset email sent — check your inbox (and spam folder).') }
     catch (e) { authMsg(authErrorMessage(e)) }
   }
-  const provider = (fn) => async () => { authMsg(''); try { await fn() } catch (e) { authMsg(authErrorMessage(e)) } }
+  const provider = (fn) => async () => {
+    authMsg('')
+    try {
+      const r = await fn()
+      if (!r) authMsg('Redirecting to sign in…')
+    } catch (e) { authMsg(authErrorMessage(e)) }
+  }
   $('authGoogleBtn').onclick = provider(signInGoogle)
   $('authGithubBtn').onclick = provider(signInGitHub)
   $('authAnonBtn').onclick = provider(signInAnon)
@@ -1551,6 +1557,7 @@ function wireAuth() {
   })
   startAuthWatch().catch(() => { /* timeout fallback offers offline mode */ })
   onAuthChange((u) => { authResolvedFlag = true; handleAuthUser(u) })
+  consumeRedirectResult().catch((e) => authMsg(authErrorMessage(e)))
   setTimeout(() => {
     if (!authResolvedFlag && !offlineMode) {
       const gate = $('authGate'); const off = $('authOfflineBtn')
