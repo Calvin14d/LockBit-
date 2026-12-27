@@ -684,13 +684,15 @@ window.__LOCKBIT_BOOTED__ = false;
   try {
     var hasSession = false;
     try { hasSession = !!localStorage.getItem('lb_session_uid'); } catch (e) {}
-    if (hasSession) return;
     var path = (location.pathname || '/').replace(/\/+$/, '') || '/';
     var h = (location.hash || '').replace(/\/+$/, '');
     var route = (path === '/login' || h === '#/login') ? 'login'
-      : (path === '/signup' || h === '#/signup') ? 'signup' : 'landing';
+      : (path === '/signup' || h === '#/signup') ? 'signup'
+      : (path === '/app' || h === '#/app') ? 'app' : 'landing';
+    if (route === 'app' && hasSession) return;
     window.__lbRoute = route;
     document.body.classList.add('lb-locked');
+    document.documentElement.classList.add('lb-locked');
     var gate = document.getElementById('authGate');
     if (gate) gate.style.display = 'block';
     if (route === 'login' || route === 'signup') {

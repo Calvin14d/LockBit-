@@ -1407,6 +1407,7 @@ function renderAuthState(u) {
   const showGate = !u && !offlineMode
   if (gate) gate.style.display = showGate ? 'block' : 'none'
   document.body.classList.toggle('lb-locked', showGate)
+  document.documentElement.classList.toggle('lb-locked', showGate)
   try {
     if (u) localStorage.setItem('lb_session_uid', u.uid)
     else if (!offlineMode) localStorage.removeItem('lb_session_uid')
@@ -1552,7 +1553,7 @@ function wireAuth() {
   setTimeout(() => {
     if (!authResolvedFlag && !offlineMode) {
       const gate = $('authGate'); const off = $('authOfflineBtn')
-      if (gate && off) { gate.style.display = 'block'; off.style.display = ''; document.body.classList.add('lb-locked'); applyPublicRoute() }
+      if (gate && off) { gate.style.display = 'block'; off.style.display = ''; document.body.classList.add('lb-locked'); document.documentElement.classList.add('lb-locked'); applyPublicRoute() }
     }
   }, 5000)
 }
