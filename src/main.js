@@ -8,10 +8,10 @@ import {
 import {
   addLog, getLogs, clearLogs, onLog, vaultMeta, getVaultEntries, isVaultUnlocked,
   vaultSetup, vaultUnlock, vaultLock, vaultSealKey, vaultRevealKey,
-  vaultKeyForFingerprint, vaultDeleteEntry, wipeAll,
+  vaultKeyForFingerprint, vaultDeleteEntry, wipeAll, setScope, migrateLegacyToScope, setLogs,
 } from './store.js'
-import { storedConfig, saveConfig, isConfigured, testConnection, fetchPasswordBlob } from './firebase.js'
-import { pwdHasVault, pwdIsUnlocked, pwdCreateVault, pwdUnlock, pwdLock, pwdList, pwdAddEntries, pwdRemoveEntry, pwdChangePassphrase, pwdUpdateEntry, pwdExportBackup, pwdImportBackup, pwdToCsv, parsePasswordCsv } from './passvault.js'
+import { storedConfig, saveConfig, isConfigured, testConnection, fetchPasswordBlob, fetchUserLogs, startAuthWatch, onAuthChange, signInEmail, signUpEmail, signInGoogle, signInGitHub, signInAnon, signOutUser, authErrorMessage } from './firebase.js'
+import { pwdHasVault, pwdIsUnlocked, pwdCreateVault, pwdUnlock, pwdLock, pwdList, pwdAddEntries, pwdRemoveEntry, pwdChangePassphrase, pwdUpdateEntry, pwdExportBackup, pwdImportBackup, pwdToCsv, parsePasswordCsv, pwdSetScope, pwdMigrateLegacy } from './passvault.js'
 import JSZip from 'jszip'
 
 const $ = (id) => document.getElementById(id)
@@ -1306,3 +1306,115 @@ $('pgStoreBtn').onclick = async () => {
 }
 
 renderPasswords()
+
+/* ---------------- accounts (Firebase Auth gate) ---------------- */
+let authMode = 'signin'
+let offlineMode = false
+let authResolvedFlag = false
+
+function authMsg(t) { const el = $('authErr'); if (el) el.textContent = t || '' }
+function setAuthBusy(b) {
+  const btn = $('authPrimaryBtn')
+  if (!btn) return
+  btn.disabled = b
+  btn.textContent = b ? 'Working…' : (authMode === 'signup' ? 'Create account' : 'Sign in')
+}
+function renderAuthState(u) {
+  const gate = $('authGate')
+  if (gate) gate.style.display = (!u && !offlineMode) ? 'flex' : 'none'
+  const st = $('authStatus'); const dot = $('authDot'); const out = $('signOutBtn')
+  const label = offlineMode ? 'Account: offline/local' : !u ? 'Account: —' : u.isAnonymous ? 'Account: anonymous (this device)' : 'Account: ' + (u.email || u.displayName || 'signed in')
+  if (st) st.textContent = label
+  if (dot) {
+    const on = !!u
+    dot.style.background = on ? 'var(--green)' : 'var(--amber)'
+    dot.style.boxShadow = on ? '0 0 8px var(--green)' : '0 0 8px var(--amber)'
+  }
+  if (out) out.style.display = u ? '' : 'none'
+}
+function refreshAllData() {
+  try { refreshChrome() } catch { /* ignore */ }
+  try { refreshStats() } catch { /* ignore */ }
+  try { renderVault() } catch { /* ignore */ }
+  try { renderLogs() } catch { /* ignore */ }
+  try { renderDashLogs() } catch { /* ignore */ }
+  try { renderPasswords() } catch { /* ignore */ }
+  try { fillDecryptVault() } catch { /* ignore */ }
+  try { renderEncFiles() } catch { /* ignore */ }
+  try { renderDecInfo() } catch { /* ignore */ }
+  try { renderFbSettings() } catch { /* ignore */ }
+  try { renderRsa() } catch { /* ignore */ }
+}
+async function handleAuthUser(u) {
+  offlineMode = false
+  vaultLock(); pwdLock()
+  const uid = u && u.uid ? u.uid : null
+  setScope(uid); pwdSetScope(uid)
+  renderAuthState(u)
+  if (u) {
+    const moved = migrateLegacyToScope() + (pwdMigrateLegacy() ? 1 : 0)
+    if (moved) { try { await addLog('account_migrated', 'Migrated this browser’s existing LockBit data into your account') } catch { /* ignore */ } }
+    try {
+      if (!pwdHasVault()) {
+        const blob = await fetchPasswordBlob()
+        if (blob) pwdImportBackup(JSON.stringify(blob))
+      }
+    } catch { /* offline: local data still works */ }
+    try {
+      const cloud = await fetchUserLogs(800)
+      if (cloud.length) {
+        const local = getLogs()
+        const seen = new Set(local.map((l) => l.id))
+        const fresh = cloud.filter((l) => l.id && !seen.has(l.id))
+        if (fresh.length) {
+          const merged = [...local, ...fresh].sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || '')))
+          setLogs(merged.slice(0, 800))
+        }
+      }
+    } catch { /* offline: local-only */ }
+  }
+  refreshAllData()
+}
+function wireAuth() {
+  $('authForm').addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const email = $('authEmail').value.trim()
+    const pass = $('authPass').value
+    authMsg(''); setAuthBusy(true)
+    try {
+      if (authMode === 'signup') await signUpEmail(email, pass)
+      else await signInEmail(email, pass)
+    } catch (err) { authMsg(authErrorMessage(err)) }
+    finally { setAuthBusy(false) }
+  })
+  $('authModeBtn').onclick = () => {
+    authMode = authMode === 'signin' ? 'signup' : 'signin'
+    $('authPrimaryBtn').textContent = authMode === 'signup' ? 'Create account' : 'Sign in'
+    $('authModeBtn').textContent = authMode === 'signup' ? 'Have an account? Sign in' : 'New here? Create an account'
+    $('authPass').autocomplete = authMode === 'signup' ? 'new-password' : 'current-password'
+    authMsg('')
+  }
+  const provider = (fn) => async () => { authMsg(''); try { await fn() } catch (e) { authMsg(authErrorMessage(e)) } }
+  $('authGoogleBtn').onclick = provider(signInGoogle)
+  $('authGithubBtn').onclick = provider(signInGitHub)
+  $('authAnonBtn').onclick = provider(signInAnon)
+  $('authOfflineBtn').onclick = () => {
+    offlineMode = true
+    vaultLock(); pwdLock()
+    setScope(null); pwdSetScope(null)
+    renderAuthState(null)
+    refreshAllData()
+  }
+  $('signOutBtn').onclick = async () => {
+    try { await signOutUser() } catch (e) { toast('⚠ ' + authErrorMessage(e), true) }
+  }
+  startAuthWatch().catch(() => { /* timeout fallback offers offline mode */ })
+  onAuthChange((u) => { authResolvedFlag = true; handleAuthUser(u) })
+  setTimeout(() => {
+    if (!authResolvedFlag && !offlineMode) {
+      const gate = $('authGate'); const off = $('authOfflineBtn')
+      if (gate && off) { gate.style.display = 'flex'; off.style.display = '' }
+    }
+  }, 5000)
+}
+wireAuth()

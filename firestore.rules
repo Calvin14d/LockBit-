@@ -1,27 +1,23 @@
 rules_version = '2';
 
-// LockBit — suggested Firestore rules for the audit-log database.
-// LockBit only writes log metadata to `lockbit_logs` (event type, detail
-// text, algorithm, file names, timestamps). It never uploads file contents,
-// raw keys or note plaintext/ciphertext.
+// LockBit — Firestore security rules (per-account isolation).
 //
-// These rules allow reads/writes on lockbit_logs so the single-user studio
-// works out of the box. For a multi-user deployment, scope documents to
-// request.auth.uid and add a `uid` field to each log entry.
+// Every account (Email/Google/GitHub/Anonymous) can only touch its own
+// subtree: users/{uid}/lockbit_logs/** and users/{uid}/lockbit_passwords/**.
+// The password-vault document holds ONLY the AES-256-GCM sealed blob;
+// plaintext passwords, keys and files never leave the device.
+//
+// Publish via: Firebase Console → Firestore Database → Rules →
+// paste this file → Publish. (Project: lockbit-f069d)
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    match /lockbit_logs/{docId} {
-      allow read, write: if true;
+    match /users/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
     }
 
-    // Password vault: only the AES-256-GCM sealed blob (ciphertext) syncs here.
-    match /lockbit_passwords/{docId} {
-      allow read, write: if true;
-    }
-
-    // Deny everything else by default.
+    // Deny everything else by default (including legacy root collections).
     match /{document=**} {
       allow read, write: if false;
     }

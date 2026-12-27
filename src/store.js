@@ -3,8 +3,31 @@
 import { uid, sha256Hex, deriveMasterKey, sealWithMaster, unsealWithMaster, randomBytes, b64encode } from './crypto.js'
 import { pushLog } from './firebase.js'
 
-const get = (k, fb) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb } catch { return fb } }
-const set = (k, v) => localStorage.setItem(k, JSON.stringify(v))
+/* Per-account namespacing: when a user is signed in, every key is stored
+   under `u_<uid>:` so accounts on a shared browser never see each other's
+   vaults/logs. Legacy (unscoped) keys migrate into the first account scope. */
+let scope = ''
+export function setScope(uid) { scope = uid ? 'u_' + uid + ':' : ''; masterKey = null }
+export function getScope() { return scope }
+const get = (k, fb) => { try { const v = localStorage.getItem(scope + k); return v ? JSON.parse(v) : fb } catch { return fb } }
+const set = (k, v) => localStorage.setItem(scope + k, JSON.stringify(v))
+
+export const DATA_KEYS = ['lb_logs', 'lb_vault', 'lb_vault_entries', 'lb_notes', 'lb_settings', 'lb_rsa']
+/* Move legacy unscoped data into the current account scope (first sign-in
+   on this browser). Data already in the scope takes precedence. */
+export function migrateLegacyToScope() {
+  if (!scope) return 0
+  let moved = 0
+  for (const k of DATA_KEYS) {
+    const legacy = localStorage.getItem(k)
+    if (legacy == null) continue
+    if (localStorage.getItem(scope + k) == null) localStorage.setItem(scope + k, legacy)
+    localStorage.removeItem(k)
+    moved++
+  }
+  return moved
+}
+export function setLogs(logs) { set('lb_logs', logs.slice(0, 800)) }
 
 /* ---------------- Audit logs ---------------- */
 const listeners = new Set()
@@ -103,6 +126,9 @@ export function saveNotes(notes) { set('lb_notes', notes) }
 export const getSettings = () => get('lb_settings', {})
 export function saveSettings(s) { set('lb_settings', s) }
 export function wipeAll() {
-  ['lb_logs', 'lb_vault', 'lb_vault_entries', 'lb_notes', 'lb_settings', 'lb_firebase_config', 'lb_pwdvault_v1'].forEach((k) => localStorage.removeItem(k))
+  for (let i = localStorage.length - 1; i >= 0; i--) {
+    const k = localStorage.key(i) || ''
+    if (k.startsWith('lb_') || /^u_[^:]+:lb_/.test(k)) localStorage.removeItem(k)
+  }
   masterKey = null
 }
