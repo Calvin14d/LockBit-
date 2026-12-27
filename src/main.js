@@ -69,9 +69,9 @@ function setBar(barId, labelId, pct) {
 let currentPage = 'dashboard'
 function showPage(name) {
   currentPage = name
-  try { if (location.hash !== '#' + name) location.hash = name } catch (e) { /* SSR/no-window */ }
+  try { if (location.hash !== '#page-' + name) { window.__lbGuard = true; location.hash = '#page-' + name } } catch (e) { /* SSR/no-window */ }
   document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.id === 'page-' + name))
-  document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.nav === name))
+  document.querySelectorAll('#nav [data-nav]').forEach((b) => b.classList.toggle('active', b.dataset.nav === name))
   window.scrollTo({ top: 0, behavior: 'smooth' })
   if (name === 'logs') renderLogs()
   if (name === 'vault') renderVault()
@@ -94,8 +94,9 @@ function renderPageExtras(name) {
 }
 document.addEventListener('lockbit-page', (e) => { currentPage = e.detail; renderPageExtras(e.detail) })
 window.addEventListener('hashchange', () => {
-  const n = location.hash.slice(1)
-  if (PAGE_NAMES.includes(n) && n !== currentPage && window.lockbitShowPage) window.lockbitShowPage(n)
+  const n = location.hash.slice(1).replace(/^page-/, '')
+  if (!PAGE_NAMES.includes(n) || n === currentPage) return
+  if (window.lockbitShowPage) window.lockbitShowPage(n); else showPage(n)
 })
 
 /* ---------------- matrix rain ---------------- */
@@ -735,6 +736,7 @@ async function probeCrypto() {
 ;(async function boot() {
   window.__LOCKBIT_BOOTED__ = true
   const jsEl = $('jsStatus'); if (jsEl) jsEl.textContent = 'UI engine: full module online'
+  const eb = $('engineBadge'); if (eb) eb.textContent = 'engine: inline ✔ + module ✔'
   renderAlgoPicker(); setEncKeyMode('passphrase'); setDecMode('passphrase')
   renderVaultEntries(); renderRsa(); renderFbSettings(); refreshStats(); renderDashLogs()
   await probeCrypto(); refreshChrome()
@@ -750,6 +752,6 @@ async function probeCrypto() {
     ['root@lockbit:~# awaiting orders, operator_ █', 't-green', 18],
   ])
   refreshStats(); renderDashLogs()
-  const h0 = location.hash.slice(1)
+  const h0 = location.hash.slice(1).replace(/^page-/, '')
   if (PAGE_NAMES.includes(h0) && h0 !== 'dashboard') showPage(h0)
 })()
