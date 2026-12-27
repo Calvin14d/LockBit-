@@ -146,7 +146,7 @@
           <p class="hint" style="margin-top:0">LockBit generates a fresh random data key per file. After encryption you get the raw key — download it, copy it, and/or <b style="color:var(--amber)">seal it into the vault</b> (unlock the vault first). Lose the key + no vault copy = unrecoverable. That's cryptography.</p>
         </div>
         <label class="check mt"><input type="checkbox" id="optHideNames" /> Hide original filenames inside the container header</label>
-        <label class="check"><input type="checkbox" id="optZip" checked /> Bundle multiple files into one ZIP download</label>
+        <label class="check"><input type="checkbox" id="optZip" /> Bundle into one ZIP download (off = separate .lockbit files)</label>
         <label class="check"><input type="checkbox" id="optSealVault" checked /> Seal generated keys into the vault (needs unlocked vault)</label>
       </div>
     </div>
@@ -186,6 +186,7 @@
         <p id="decFileHint">Nothing selected yet</p>
       </label>
       <input type="file" id="decPicker" multiple hidden accept=".lockbit,.lkbt,.bin" />
+      <div class="row mt" id="decClearRow" style="display:none"><button class="btn sm danger" id="decClearBtn" type="button">✕ Clear staged containers</button></div>
       <div id="decInfo" class="mt"></div>
     </div>
     <div class="grid cols2">
@@ -223,6 +224,7 @@
             <button class="btn sm" id="decInPlaceFolderBtn" type="button">⚡ Restore folder in place</button>
           </div>
         </div>
+        <label class="check mt"><input type="checkbox" id="optDecZip" /> Bundle restored files into one ZIP (off = individual downloads)</label>
         <div id="decProgressWrap" style="display:none" class="mt">
           <div class="progress-wrap"><div class="pbar"><i id="decBar"></i><span class="plabel" id="decBarLabel">0%</span></div></div>
           <div class="term mt"><div class="term-head"><span class="tdot" style="background:#ff9a1f"></span> decryption pipeline — live</div>
