@@ -156,6 +156,15 @@
         <h3 style="margin:0">// 04 · Execute</h3>
         <button class="btn primary" id="encryptBtn">&#9919; Encrypt now</button>
       </div>
+      <div class="hint mt" id="inPlaceUnsupported">⚡ <b>In-place mode</b> (files rewritten on disk, no download) needs <b>Chrome or Edge on desktop</b>. In this browser, use Encrypt above — still 100% local, you just keep the downloaded .lockbit files.</div>
+      <div id="inPlaceBox" style="display:none" class="mt">
+        <div class="hint" style="color:var(--green-soft)">⚡ <b>Direct-drive in-place mode active</b> — LockBit rewrites your actual files on this device in realtime. Nothing is uploaded, nothing is downloaded.</div>
+        <div class="row mt">
+          <button class="btn sm" id="inPlaceFilesBtn" type="button">⚡ Encrypt files in place</button>
+          <button class="btn sm" id="inPlaceFolderBtn" type="button">⚡ Encrypt folder in place</button>
+        </div>
+        <p class="hint mt">Your browser will ask permission for the exact files/folder you pick. Originals are overwritten/replaced immediately — keep backups and your key safe.</p>
+      </div>
       <div id="encProgressWrap" style="display:none" class="mt">
         <div class="progress-wrap"><div class="pbar"><i id="encBar"></i><span class="plabel" id="encBarLabel">0%</span></div></div>
         <div class="term mt"><div class="term-head"><span class="tdot" style="background:#ff2a2a"></span> encryption pipeline — live</div>
@@ -206,6 +215,14 @@
       <div class="card">
         <h3>// Execute</h3>
         <button class="btn primary" id="decryptBtn">&#128275; Decrypt &amp; download</button>
+        <div class="hint mt" id="decInPlaceUnsupported">⚡ In-place restore (containers rewritten on disk, no download) needs Chrome/Edge on desktop.</div>
+        <div id="decInPlaceBox" style="display:none" class="mt">
+          <div class="hint" style="color:var(--green-soft)">⚡ <b>In-place restore active</b> — .lockbit containers are rewritten on disk as the original files, realtime.</div>
+          <div class="row mt">
+            <button class="btn sm" id="decInPlaceFilesBtn" type="button">⚡ Restore files in place</button>
+            <button class="btn sm" id="decInPlaceFolderBtn" type="button">⚡ Restore folder in place</button>
+          </div>
+        </div>
         <div id="decProgressWrap" style="display:none" class="mt">
           <div class="progress-wrap"><div class="pbar"><i id="decBar"></i><span class="plabel" id="decBarLabel">0%</span></div></div>
           <div class="term mt"><div class="term-head"><span class="tdot" style="background:#ff9a1f"></span> decryption pipeline — live</div>

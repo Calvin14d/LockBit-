@@ -359,6 +359,263 @@ function buildKeyfile(records) {
     `Generated: ${new Date().toISOString()}`].join('\n')
 }
 
+/* ================= IN-PLACE (File System Access) ================= */
+/* Rewrites the user's own files ON DISK in realtime — no upload, no download.
+   Chromium/desktop only; every entry point is feature-detected. */
+const canFsFiles = typeof window !== 'undefined' && 'showOpenFilePicker' in window
+const canFsDir = typeof window !== 'undefined' && 'showDirectoryPicker' in window
+
+function encryptCredsOrNull() {
+  const passphrase = $('encPass').value
+  if (encState.keyMode === 'passphrase' && passphrase.length < 6) { toast('Passphrase must be at least 6 characters', true); return null }
+  return {
+    algoId: encState.algo,
+    keyMode: encState.keyMode === 'passphrase' ? 'passphrase' : 'rawkey',
+    passphrase,
+    iterations: +$('encIter').value,
+    hideName: $('optHideNames').checked,
+    wantSeal: encState.keyMode === 'generated' && $('optSealVault').checked,
+  }
+}
+async function permReadWrite(handle) {
+  try { if (await handle.queryPermission({ mode: 'readwrite' }) === 'granted') return true } catch {}
+  try { return (await handle.requestPermission({ mode: 'readwrite' })) === 'granted' } catch { return false }
+}
+async function writeAllToHandle(handle, bytes) {
+  const w = await handle.createWritable({ keepExistingData: false })
+  await w.write(bytes)
+  await w.close()
+}
+async function* walkHandles(dir, base = '') {
+  for await (const entry of dir.values()) {
+    const path = base ? base + '/' + entry.name : entry.name
+    if (entry.kind === 'directory') yield* walkHandles(entry, path)
+    else yield { handle: entry, dir, path }
+  }
+}
+async function pickDirectoryRW() {
+  try { return await window.showDirectoryPicker({ mode: 'readwrite' }) }
+  catch (e) {
+    if (e && e.name === 'AbortError') return null
+    try { return await window.showDirectoryPicker() }
+    catch (e2) { if (e2 && e2.name === 'AbortError') return null; throw e2 }
+  }
+}
+async function sealGeneratedKey(res, creds, label, term) {
+  if (!res.rawKeyB64) return null
+  if (creds.wantSeal && isVaultUnlocked()) {
+    await vaultSealKey({ label, algoId: creds.algoId, rawKeyB64: res.rawKeyB64, jobId: uid() })
+    termLine(term, '  › key sealed into vault ✔', 't-amber')
+  }
+  return { file: label, key: res.rawKeyB64, algo: ALGOS[creds.algoId].name }
+}
+function finishInPlaceEnc(term, done, keyRecords, algo) {
+  termLine(term, `✔ In-place complete: ${done.length} file(s) rewritten on disk.`, 't-green')
+  $('encResults').innerHTML = `
+    ${done.length ? `<div class="hint mb" style="color:var(--green-soft)">⚡ Rewritten on disk (no downloads):</div><table>${done.map((n) => `<tr><td class="mono-sm">${esc(n)}</td></tr>`).join('')}</table>` : '<div class="hint" style="color:var(--red)">No files were transformed.</div>'}
+    ${keyRecords.length === 1 ? `<div class="mb mt"><div class="hint" style="color:var(--amber)">⚠ GENERATED KEY — save it now (or download the keyfile):</div><div class="keybox mt">${esc(keyRecords[0].key)}</div></div>` : ''}
+    ${keyRecords.length ? `<div class="row mt"><a class="btn sm primary" href="${URL.createObjectURL(new Blob([buildKeyfile(keyRecords)], { type: 'text/plain' }))}" download="LOCKBIT-KEYS.txt">⬇ Download LOCKBIT-KEYS.txt (secret!)</a></div>` : ''}
+    <p class="hint mt">The plaintext originals no longer exist at those paths — only your key/passphrase (or vault entry) can restore them. Verify by decrypting in place.</p>`
+  addLog('encrypt_success', `In-place batch complete: ${done.length} file(s) rewritten with ${algo.name} (no download mode)`)
+  refreshStats()
+  if (done.length) toast(`⚡ ${done.length} file(s) encrypted in place — no download`)
+}
+async function vaultSealConfirm(creds) {
+  if (!creds.wantSeal || isVaultUnlocked()) return true
+  const ok = await confirmAction('Vault is locked', 'Continue WITHOUT sealing generated keys into the vault? (Keys will be shown + downloadable after.)', 'Continue unsealed')
+  if (!ok) showPage('vault')
+  return ok
+}
+
+async function encryptInPlaceFiles() {
+  if (!canFsFiles) return toast('In-place mode needs Chrome/Edge on desktop', true)
+  const creds = encryptCredsOrNull(); if (!creds) return
+  if (!await vaultSealConfirm(creds)) return
+  let handles
+  try { handles = await window.showOpenFilePicker({ multiple: true }) }
+  catch (e) { if (e && e.name === 'AbortError') return; return toast('✕ ' + e.message, true) }
+  if (!handles.length) return
+  if (!await confirmAction('⚡ Overwrite in place?', `These ${handles.length} file(s) will be encrypted and OVERWRITTEN on disk immediately — no download copy is made, and the plaintext is gone. You will need the key/passphrase to restore them. Continue?`, '⚡ Overwrite files')) return
+  $('encProgressWrap').style.display = ''
+  const term = $('encTerm'); term.innerHTML = ''; $('encResults').innerHTML = ''
+  const algo = ALGOS[creds.algoId]
+  termLine(term, `[$] lockbit --encrypt-inplace --algo ${algo.name} --files ${handles.length} (no download)`, 't-green')
+  const done = []; const keyRecords = []
+  for (let i = 0; i < handles.length; i++) {
+    const handle = handles[i]
+    if (!await permReadWrite(handle)) { termLine(term, `✕ read/write permission denied: ${handle.name}`, 't-red'); continue }
+    const file = await handle.getFile()
+    termLine(term, `[${i + 1}/${handles.length}] ${file.name} → encrypting in place…`, 't-cyan')
+    try {
+      const data = new Uint8Array(await file.arrayBuffer())
+      const res = await encryptContainer({ data, name: file.name, mime: file.type, algoId: creds.algoId, keyMode: creds.keyMode, passphrase: creds.passphrase, iterations: creds.iterations, hideName: creds.hideName })
+      await writeAllToHandle(handle, res.bytes)
+      let finalName = file.name
+      if (typeof handle.move === 'function') { try { await handle.move(file.name + '.lockbit'); finalName = file.name + '.lockbit' } catch {} }
+      const rec = await sealGeneratedKey(res, creds, finalName, term); if (rec) keyRecords.push(rec)
+      try { await addLog('encrypt_success', `In-place encrypted "${file.name}" → "${finalName}" with ${algo.name} [SHA-256:${res.sha256.slice(0, 12)}…]`, { algo: creds.algoId, file: finalName, size: file.size }) } catch {}
+      done.push(finalName)
+      termLine(term, `  ✔ rewritten on disk → ${finalName}`, 't-green')
+    } catch (e) { termLine(term, '  ✕ ' + e.message, 't-red'); try { await addLog('error', `In-place encryption failed for ${file.name}: ` + e.message) } catch {} }
+    setBar('encBar', 'encBarLabel', ((i + 1) / handles.length) * 100)
+  }
+  finishInPlaceEnc(term, done, keyRecords, algo)
+}
+
+async function encryptInPlaceFolder() {
+  if (!canFsDir) return toast('Folder in-place mode needs Chrome/Edge on desktop', true)
+  const creds = encryptCredsOrNull(); if (!creds) return
+  if (!await vaultSealConfirm(creds)) return
+  let dir
+  try { dir = await pickDirectoryRW() } catch (e) { return toast('✕ ' + e.message, true) }
+  if (!dir) return
+  if (!await permReadWrite(dir)) return toast('✕ Read/write permission denied for that folder', true)
+  const items = []
+  for await (const it of walkHandles(dir)) items.push(it)
+  if (!items.length) return toast('That folder contains no files', true)
+  if (!await confirmAction('⚡ Encrypt folder in place?', `All ${items.length} file(s) under "${dir.name}" will be replaced on disk by encrypted .lockbit versions in realtime — each plaintext original is removed only after its encrypted replacement is safely written. Continue?`, '⚡ Overwrite folder')) return
+  $('encProgressWrap').style.display = ''
+  const term = $('encTerm'); term.innerHTML = ''; $('encResults').innerHTML = ''
+  const algo = ALGOS[creds.algoId]
+  termLine(term, `[$] lockbit --encrypt-inplace --folder ${dir.name} --files ${items.length} (no download)`, 't-green')
+  const done = []; const keyRecords = []
+  for (let i = 0; i < items.length; i++) {
+    const { handle, dir: parentDir, path } = items[i]
+    const file = await handle.getFile()
+    termLine(term, `[${i + 1}/${items.length}] ${path} → in place…`, 't-cyan')
+    try {
+      const data = new Uint8Array(await file.arrayBuffer())
+      const res = await encryptContainer({ data, name: file.name, mime: file.type, algoId: creds.algoId, keyMode: creds.keyMode, passphrase: creds.passphrase, iterations: creds.iterations, hideName: creds.hideName })
+      const newHandle = await parentDir.getFileHandle(file.name + '.lockbit', { create: true })
+      await writeAllToHandle(newHandle, res.bytes)
+      await parentDir.removeEntry(file.name)
+      const finalPath = (path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '') + file.name + '.lockbit'
+      const rec = await sealGeneratedKey(res, creds, finalPath, term); if (rec) keyRecords.push(rec)
+      try { await addLog('encrypt_success', `In-place (folder) encrypted "${path}" → "${finalPath}" with ${algo.name}`, { algo: creds.algoId, file: finalPath, size: file.size }) } catch {}
+      done.push(finalPath)
+      termLine(term, `  ✔ replaced on disk → ${finalPath}`, 't-green')
+    } catch (e) { termLine(term, '  ✕ ' + e.message, 't-red'); try { await addLog('error', `In-place folder encryption failed for ${path}: ` + e.message) } catch {} }
+    setBar('encBar', 'encBarLabel', ((i + 1) / items.length) * 100)
+  }
+  finishInPlaceEnc(term, done, keyRecords, algo)
+}
+
+async function resolveSecretFor(header, fileName, vaultCache) {
+  if (decState.mode === 'passphrase') { const s = $('decPass').value; if (!s) throw new Error('Enter the passphrase'); return s }
+  if (decState.mode === 'rawkey') {
+    const base = fileName.replace(/\.lockbit$/i, '').toLowerCase()
+    const s = keyfileMap[base] || keyfileMap['__single__'] || $('decRaw').value.replace(/\s+/g, '')
+    if (!s) throw new Error('No raw key supplied (paste it or load the keyfile)')
+    return s
+  }
+  const hit = await vaultKeyForFingerprint(header.keyFp)
+  if (hit) return hit
+  const id = $('decVaultPick').value
+  if (!id) throw new Error('Vault locked or no matching key — unlock the vault / pick an entry')
+  if (!vaultCache[id]) vaultCache[id] = await vaultRevealKey(id)
+  return vaultCache[id]
+}
+function setupDecProgress() {
+  $('decProgressWrap').style.display = ''
+  const term = $('decTerm'); term.innerHTML = ''; $('decResults').innerHTML = ''
+  return term
+}
+function finishInPlaceDec(term, done) {
+  termLine(term, `✔ In-place restore complete: ${done.length} file(s) rewritten on disk.`, 't-green')
+  $('decResults').innerHTML = done.length
+    ? `<div class="hint mb" style="color:var(--green-soft)">⚡ Restored on disk (no downloads):</div><table>${done.map((n) => `<tr><td class="mono-sm">${esc(n)}</td></tr>`).join('')}</table>`
+    : '<div class="hint" style="color:var(--red)">No containers were restored.</div>'
+  refreshStats()
+  if (done.length) toast(`⚡ ${done.length} file(s) restored in place`)
+}
+
+async function decryptInPlaceFiles() {
+  if (!canFsFiles) return toast('In-place mode needs Chrome/Edge on desktop', true)
+  let handles
+  try { handles = await window.showOpenFilePicker({ multiple: true, types: [{ description: 'LockBit containers', accept: { 'application/octet-stream': ['.lockbit'] } }] }) }
+  catch (e) {
+    if (e && e.name === 'AbortError') return
+    try { handles = await window.showOpenFilePicker({ multiple: true }) } catch { return }
+  }
+  if (!handles.length) return
+  if (!await confirmAction('⚡ Restore in place?', `These ${handles.length} container(s) will be decrypted and OVERWRITTEN on disk with their original contents (and renamed back where the browser allows). Continue?`, '⚡ Restore files')) return
+  const term = setupDecProgress()
+  termLine(term, '[$] lockbit --decrypt-inplace (no download)', 't-cyan')
+  const vaultCache = {}; const done = []
+  for (let i = 0; i < handles.length; i++) {
+    const handle = handles[i]
+    if (!await permReadWrite(handle)) { termLine(term, `✕ permission denied: ${handle.name}`, 't-red'); continue }
+    const file = await handle.getFile()
+    termLine(term, `[${i + 1}/${handles.length}] ${file.name} → restoring in place…`, 't-cyan')
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      const { header } = parseContainer(bytes)
+      const secret = await resolveSecretFor(header, file.name, vaultCache)
+      const { data, manifest } = await decryptContainer(bytes, secret)
+      if (await sha256Hex(data) !== manifest.sha256) throw new Error('Fingerprint mismatch after decryption — aborting this file')
+      await writeAllToHandle(handle, data)
+      let finalName = file.name
+      const stripped = file.name.replace(/\.lockbit$/i, '')
+      if (stripped !== file.name && typeof handle.move === 'function') { try { await handle.move(stripped); finalName = stripped } catch {} }
+      try { await addLog('decrypt_success', `In-place restored "${file.name}" → "${finalName}" [SHA-256 verified]`, { file: finalName }) } catch {}
+      done.push(finalName)
+      termLine(term, `  ✔ restored on disk → ${finalName}`, 't-green')
+    } catch (e) { termLine(term, '  ✕ ' + e.message, 't-red'); try { await addLog('error', 'In-place decrypt failed: ' + e.message) } catch {}; toast('✕ ' + e.message, true) }
+    setBar('decBar', 'decBarLabel', ((i + 1) / handles.length) * 100)
+  }
+  finishInPlaceDec(term, done)
+}
+
+async function decryptInPlaceFolder() {
+  if (!canFsDir) return toast('Folder in-place mode needs Chrome/Edge on desktop', true)
+  let dir
+  try { dir = await pickDirectoryRW() } catch (e) { return toast('✕ ' + e.message, true) }
+  if (!dir) return
+  if (!await permReadWrite(dir)) return toast('✕ Read/write permission denied for that folder', true)
+  const items = []
+  for await (const it of walkHandles(dir)) if (/\.lockbit$/i.test(it.handle.name)) items.push(it)
+  if (!items.length) return toast('No .lockbit containers found in that folder', true)
+  if (!await confirmAction('⚡ Restore folder in place?', `All ${items.length} .lockbit container(s) under "${dir.name}" will be decrypted back to their original files on disk, and each container removed after a successful restore. Continue?`, '⚡ Restore folder')) return
+  const term = setupDecProgress()
+  termLine(term, `[$] lockbit --decrypt-inplace --folder ${dir.name} (no download)`, 't-cyan')
+  const vaultCache = {}; const done = []
+  for (let i = 0; i < items.length; i++) {
+    const { handle, dir: parentDir, path } = items[i]
+    const file = await handle.getFile()
+    termLine(term, `[${i + 1}/${items.length}] ${path} → restoring…`, 't-cyan')
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      const { header } = parseContainer(bytes)
+      const secret = await resolveSecretFor(header, file.name, vaultCache)
+      const { data, manifest } = await decryptContainer(bytes, secret)
+      if (await sha256Hex(data) !== manifest.sha256) throw new Error('Fingerprint mismatch after decryption — aborting this file')
+      const nh = await parentDir.getFileHandle(manifest.name, { create: true })
+      await writeAllToHandle(nh, data)
+      await parentDir.removeEntry(file.name)
+      const finalPath = (path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '') + manifest.name
+      try { await addLog('decrypt_success', `In-place (folder) restored "${path}" → "${finalPath}" [verified]`, { file: finalPath }) } catch {}
+      done.push(finalPath)
+      termLine(term, `  ✔ restored on disk → ${finalPath}`, 't-green')
+    } catch (e) { termLine(term, '  ✕ ' + e.message, 't-red'); try { await addLog('error', 'In-place folder decrypt failed: ' + e.message) } catch {} }
+    setBar('decBar', 'decBarLabel', ((i + 1) / items.length) * 100)
+  }
+  finishInPlaceDec(term, done)
+}
+
+/* Wire in-place buttons + show/hide by FS Access support (module-end init) */
+if (canFsFiles || canFsDir) {
+  const ib = $('inPlaceBox'); if (ib) ib.style.display = ''
+  const iu = $('inPlaceUnsupported'); if (iu) iu.style.display = 'none'
+  const db = $('decInPlaceBox'); if (db) db.style.display = ''
+  const du = $('decInPlaceUnsupported'); if (du) du.style.display = 'none'
+  if (!canFsFiles) { const a = $('inPlaceFilesBtn'); if (a) a.disabled = true; const b = $('decInPlaceFilesBtn'); if (b) b.disabled = true }
+  if (!canFsDir) { const a = $('inPlaceFolderBtn'); if (a) a.disabled = true; const b = $('decInPlaceFolderBtn'); if (b) b.disabled = true }
+}
+if ($('inPlaceFilesBtn')) $('inPlaceFilesBtn').onclick = () => { encryptInPlaceFiles().catch((e) => window.__lbErr && window.__lbErr(e.message)) }
+if ($('inPlaceFolderBtn')) $('inPlaceFolderBtn').onclick = () => { encryptInPlaceFolder().catch((e) => window.__lbErr && window.__lbErr(e.message)) }
+if ($('decInPlaceFilesBtn')) $('decInPlaceFilesBtn').onclick = () => { decryptInPlaceFiles().catch((e) => window.__lbErr && window.__lbErr(e.message)) }
+if ($('decInPlaceFolderBtn')) $('decInPlaceFolderBtn').onclick = () => { decryptInPlaceFolder().catch((e) => window.__lbErr && window.__lbErr(e.message)) }
+
 /* ================= DECRYPT ================= */
 let decFiles = [] // {file, name}
 const decState = { mode: 'passphrase' }
