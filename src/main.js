@@ -11,7 +11,7 @@ import {
   vaultKeyForFingerprint, vaultDeleteEntry, wipeAll,
 } from './store.js'
 import { storedConfig, saveConfig, isConfigured, testConnection, fetchPasswordBlob } from './firebase.js'
-import { pwdHasVault, pwdIsUnlocked, pwdCreateVault, pwdUnlock, pwdLock, pwdList, pwdAddEntries, pwdRemoveEntry, pwdChangePassphrase, pwdExportBackup, pwdImportBackup, pwdToCsv, parsePasswordCsv } from './passvault.js'
+import { pwdHasVault, pwdIsUnlocked, pwdCreateVault, pwdUnlock, pwdLock, pwdList, pwdAddEntries, pwdRemoveEntry, pwdChangePassphrase, pwdUpdateEntry, pwdExportBackup, pwdImportBackup, pwdToCsv, parsePasswordCsv } from './passvault.js'
 import JSZip from 'jszip'
 
 const $ = (id) => document.getElementById(id)
@@ -1009,6 +1009,7 @@ async function probeCrypto() {
 const PWD_AUTOLOCK_MS = 5 * 60 * 1000
 let pwdLockAt = 0
 let pwdTimerInt = null
+let pwdEditingId = null
 
 function pwdMsg(id, text) { const el = $(id); if (el) el.textContent = text || '' }
 
@@ -1020,6 +1021,22 @@ async function pwdStoreGenerated(password, name, url, username, note) {
     await addLog('password_generated_stored', `Stored generated password "${name || 'Generated password'}" in Password Vault`)
     return true
   } catch { return false }
+}
+
+async function pwdSaveEdit(id) {
+  const name = $('pe-name').value.trim()
+  const url = $('pe-url').value.trim()
+  const username = $('pe-user').value.trim()
+  const password = $('pe-pass').value
+  const note = $('pe-note').value.trim()
+  if (!password) { toast('Password cannot be empty', true); return }
+  try {
+    await pwdUpdateEntry(id, { name: name || 'Untitled', url, username, password, note })
+    await addLog('password_updated', `Updated credential "${name || 'Untitled'}"${url ? ' (' + url + ')' : ''} in Password Vault`)
+    pwdEditingId = null
+    renderPwdEntries()
+    toast('✔ Credential updated & re-sealed')
+  } catch (e) { toast('⚠ ' + e.message, true) }
 }
 
 function renderPasswords() {
@@ -1042,7 +1059,25 @@ function renderPwdEntries() {
     box.innerHTML = '<p class="hint" style="text-align:left">' + (list.length ? 'No credentials match your search.' : 'Vault is empty — import your Google CSV or add an entry above.') + '</p>'
     return
   }
-  box.innerHTML = filtered.map((e) => `
+  box.innerHTML = filtered.map((e) => {
+    if (e.id === pwdEditingId) return `
+    <div class="pwd-row pwd-editrow">
+      <div class="pwd-editform">
+        <div class="pwd-edit-grid">
+          <div><label class="f">Site / app name</label><input type="text" id="pe-name" value="${esc(e.name)}" /></div>
+          <div><label class="f">URL</label><input type="text" id="pe-url" value="${esc(e.url)}" /></div>
+          <div><label class="f">Username</label><input type="text" id="pe-user" value="${esc(e.username)}" autocomplete="off" /></div>
+          <div><label class="f">Note (optional)</label><input type="text" id="pe-note" value="${esc(e.note)}" /></div>
+          <div class="full"><label class="f">Password</label><input type="text" id="pe-pass" value="${esc(e.password)}" autocomplete="off" /></div>
+        </div>
+        <div class="pwd-actions" style="justify-content:flex-start;margin-top:10px">
+          <button class="btn sm primary" data-pwd-save="${e.id}">Save changes</button>
+          <button class="btn sm" data-pwd-regen="${e.id}">⚄ Regenerate</button>
+          <button class="btn sm danger" data-pwd-cancel="${e.id}">Cancel</button>
+        </div>
+      </div>
+    </div>`
+    return `
     <div class="pwd-row">
       <div class="pwd-meta">
         <div class="pwd-name">${esc(e.name || '(no name)')}</div>
@@ -1053,18 +1088,32 @@ function renderPwdEntries() {
       <div class="pwd-actions">
         <button class="btn sm" data-pwd-reveal="${e.id}">Reveal</button>
         <button class="btn sm" data-pwd-copy="${e.id}">Copy</button>
+        <button class="btn sm" data-pwd-edit="${e.id}">Edit</button>
         <button class="btn sm danger" data-pwd-del="${e.id}">Delete</button>
       </div>
-    </div>`).join('')
+    </div>`}).join('')
 }
 
 $('pwdList').addEventListener('click', async (ev) => {
   const t = ev.target.closest('button')
   if (!t) return
-  const id = t.getAttribute('data-pwd-reveal') || t.getAttribute('data-pwd-copy') || t.getAttribute('data-pwd-del')
+  const id = t.getAttribute('data-pwd-reveal') || t.getAttribute('data-pwd-copy') || t.getAttribute('data-pwd-del') || t.getAttribute('data-pwd-edit') || t.getAttribute('data-pwd-save') || t.getAttribute('data-pwd-cancel') || t.getAttribute('data-pwd-regen')
   if (!id) return
   let entry = null
   try { entry = pwdList().find((e) => e.id === id) } catch { entry = null }
+  if (t.hasAttribute('data-pwd-edit')) {
+    pwdEditingId = id
+    renderPwdEntries()
+    const f = $('pe-name'); if (f) { f.focus(); f.select() }
+    return
+  }
+  if (t.hasAttribute('data-pwd-cancel')) { pwdEditingId = null; renderPwdEntries(); return }
+  if (t.hasAttribute('data-pwd-regen')) {
+    const el = $('pe-pass')
+    if (el) el.value = genPassword(+$('pgLen').value || 20, { digits: $('pgDigits').checked, symbols: $('pgSymbols').checked })
+    return
+  }
+  if (t.hasAttribute('data-pwd-save')) { await pwdSaveEdit(id); return }
   if (t.hasAttribute('data-pwd-reveal') && entry) {
     const row = t.closest('.pwd-row')
     const passEl = row ? row.querySelector('.pwd-pass') : null
@@ -1078,10 +1127,14 @@ $('pwdList').addEventListener('click', async (ev) => {
     const ok = await confirmAction('Delete credential', 'Remove this entry from the sealed password vault? This cannot be undone.', 'Delete')
     if (!ok) return
     await pwdRemoveEntry(id)
+    if (pwdEditingId === id) pwdEditingId = null
     await addLog('password_deleted', 'Removed a credential from the password vault')
     renderPwdEntries()
     toast('Entry deleted from vault')
   }
+})
+$('pwdList').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && pwdEditingId) { e.preventDefault(); pwdSaveEdit(pwdEditingId) }
 })
 $('pwdSearch').addEventListener('input', () => renderPwdEntries())
 
@@ -1101,6 +1154,7 @@ function pwdDisarmLock() { if (pwdTimerInt) { clearInterval(pwdTimerInt); pwdTim
 
 async function pwdDoLock(auto = false) {
   pwdLock()
+  pwdEditingId = null
   const s = $('pwdSearch'); if (s) s.value = ''
   renderPasswords()
   toast(auto ? 'Password vault auto-locked after 5 minutes idle' : 'Password vault locked')

@@ -115,6 +115,19 @@ export async function pwdAddEntries(list, source = 'import') {
   return { added, updated, total: memEntries.length }
 }
 
+/* Update fields of one entry (name/url/username/password/note) and re-seal. */
+export async function pwdUpdateEntry(id, patch) {
+  if (!memEntries) throw new Error('Password vault is locked')
+  const e = memEntries.find((x) => x.id === id)
+  if (!e) throw new Error('Entry not found')
+  for (const f of ['name', 'url', 'username', 'password', 'note']) {
+    if (patch[f] !== undefined) e[f] = String(patch[f] ?? '')
+  }
+  e.updatedAt = new Date().toISOString()
+  await persist()
+  return { ...e }
+}
+
 export async function pwdRemoveEntry(id) {
   if (!memEntries) throw new Error('Password vault is locked')
   memEntries = memEntries.filter((e) => e.id !== id)
