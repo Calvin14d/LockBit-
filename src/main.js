@@ -1,0 +1,738 @@
+import {
+  ALGOS, encryptContainer, decryptContainer, parseContainer, sha256Hex,
+  fmtBytes, downloadBytes, uid,
+  passwordStrength, genPassword, genPassphrase,
+  rsaGenerate, rsaEncryptText, rsaDecryptText, encryptTextPass, decryptTextPass,
+} from './crypto.js'
+import {
+  addLog, getLogs, clearLogs, onLog, vaultMeta, getVaultEntries, isVaultUnlocked,
+  vaultSetup, vaultUnlock, vaultLock, vaultSealKey, vaultRevealKey,
+  vaultKeyForFingerprint, vaultDeleteEntry, getNotes, saveNotes, wipeAll,
+} from './store.js'
+import { storedConfig, saveConfig, isConfigured, testConnection } from './firebase.js'
+import JSZip from 'jszip'
+
+const $ = (id) => document.getElementById(id)
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+const now = () => new Date().toLocaleString()
+
+/* ---------------- toast & modal ---------------- */
+function toast(msg, err = false) {
+  const t = document.createElement('div')
+  t.className = 'toast' + (err ? ' err' : '')
+  t.innerHTML = esc(msg)
+  $('toasts').appendChild(t)
+  setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity .3s'; setTimeout(() => t.remove(), 320) }, 4200)
+}
+let modalResolve = null
+function confirmAction(title, text, okLabel = 'Confirm') {
+  return new Promise((resolve) => {
+    $('modalTitle').textContent = '⚠ ' + title
+    $('modalText').textContent = text
+    $('modalOk').textContent = okLabel
+    $('modalBack').classList.add('open')
+    modalResolve = resolve
+  })
+}
+$('modalOk').onclick = () => { $('modalBack').classList.remove('open'); modalResolve?.(true) }
+$('modalCancel').onclick = () => { $('modalBack').classList.remove('open'); modalResolve?.(false) }
+
+/* ---------------- terminal helpers ---------------- */
+function termLine(el, text, cls = '') {
+  const d = document.createElement('div')
+  if (cls) d.className = cls
+  d.textContent = text
+  el.appendChild(d)
+  el.scrollTop = el.scrollHeight
+  return d
+}
+async function typeLines(el, lines) {
+  el.innerHTML = ''
+  for (const [text, cls, delay] of lines) {
+    const d = termLine(el, '', cls)
+    d.classList.add('cursor')
+    for (let i = 0; i <= text.length; i++) {
+      d.textContent = text.slice(0, i)
+      await sleep(delay ?? 7)
+    }
+    d.classList.remove('cursor')
+  }
+}
+function setBar(barId, labelId, pct) {
+  $(barId).style.width = pct + '%'
+  $(labelId).textContent = Math.round(pct) + '%'
+}
+
+/* ---------------- navigation ---------------- */
+let currentPage = 'dashboard'
+function showPage(name) {
+  currentPage = name
+  document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.id === 'page-' + name))
+  document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.nav === name))
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+  if (name === 'logs') renderLogs()
+  if (name === 'vault') renderVault()
+  if (name === 'notes') renderNotes()
+  if (name === 'decrypt') fillDecryptVault()
+  if (name === 'settings') renderFbSettings()
+  if (name === 'dashboard') { refreshStats(); renderDashLogs() }
+}
+document.querySelectorAll('#nav button').forEach((b) => b.onclick = () => showPage(b.dataset.nav))
+document.addEventListener('click', (e) => {
+  const g = e.target.closest('[data-goto]')
+  if (g) showPage(g.dataset.goto)
+})
+
+/* ---------------- matrix rain ---------------- */
+(() => {
+  const cv = $('matrix'); const ctx = cv.getContext('2d')
+  const chars = 'アィウェオカキクケコサシスセソタチツテト0123456789ABCDEF<>/\\#*+='
+  let cols = [], W, H
+  function resize() {
+    W = cv.width = innerWidth; H = cv.height = innerHeight
+    const n = Math.floor(W / 16)
+    cols = Array.from({ length: n }, () => ({ y: Math.random() * H / 16, s: 0.4 + Math.random() * 0.9 }))
+  }
+  resize(); addEventListener('resize', resize)
+  let last = 0
+  function draw(t) {
+    requestAnimationFrame(draw)
+    if (t - last < 55) return
+    last = t
+    ctx.fillStyle = 'rgba(4,6,4,0.16)'; ctx.fillRect(0, 0, W, H)
+    ctx.font = '14px monospace'; ctx.fillStyle = '#00ff41'
+    cols.forEach((c, i) => {
+      ctx.fillText(chars[Math.floor(Math.random() * chars.length)], i * 16, c.y * 16)
+      c.y += c.s
+      if (c.y * 16 > H && Math.random() > 0.975) c.y = 0
+    })
+  }
+  ctx.fillStyle = '#040604'; ctx.fillRect(0, 0, innerWidth, innerHeight)
+  requestAnimationFrame(draw)
+})()
+
+/* ---------------- status / stats ---------------- */
+function fbBadgeText() { return isConfigured() ? `firebase · ${storedConfig().projectId}` : 'local demo' }
+function refreshChrome() {
+  const vault = vaultMeta(); const unlocked = isVaultUnlocked()
+  $('vaultStatus').textContent = !vault ? 'Vault: not created' : unlocked ? 'Vault: UNLOCKED' : 'Vault: locked'
+  $('vaultDot').style.background = unlocked ? 'var(--green)' : 'var(--amber)'
+  $('vaultDot').style.boxShadow = unlocked ? '0 0 8px var(--green)' : '0 0 8px var(--amber)'
+  $('vaultBadge').style.display = !vault ? 'block' : 'none'
+  $('fbStatus').textContent = 'Firebase: ' + (isConfigured() ? 'live sync' : 'local demo')
+  $('fbDot').style.background = isConfigured() ? 'var(--cyan)' : 'var(--green)'
+  $('fbDot').style.boxShadow = isConfigured() ? '0 0 8px var(--cyan)' : '0 0 8px var(--green)'
+  $('modFb').textContent = fbBadgeText()
+  $('modVault').textContent = !vault ? 'no vault yet' : unlocked ? 'unlocked' : 'locked'
+  $('modVault').className = 'chip ' + (unlocked ? '' : 'amber')
+  $('logsMode').textContent = isConfigured() ? 'firebase + local mirror' : 'local (browser database)'
+}
+function refreshStats() {
+  const logs = getLogs()
+  $('statFiles').textContent = logs.filter((l) => l.type === 'encrypt_success').length
+  $('statKeys').textContent = getVaultEntries().length
+  $('statNotes').textContent = getNotes().length
+  $('statLogs').textContent = logs.length
+  $('statLogMode').textContent = fbBadgeText()
+  const b = $('logsBadge')
+  b.style.display = logs.length ? 'inline-block' : 'none'
+  b.textContent = logs.length > 99 ? '99+' : logs.length
+  refreshChrome()
+}
+function typeChip(type) {
+  const c = type.startsWith('error') || type.includes('failed') ? 'red'
+    : type.startsWith('encrypt') ? '' : type.startsWith('decrypt') ? 'cyan'
+    : type.startsWith('vault') || type.startsWith('key') ? 'amber' : ''
+  return `<span class="chip ${c}">${esc(type)}</span>`
+}
+function renderDashLogs() {
+  const logs = getLogs().slice(0, 6)
+  $('dashLogs').innerHTML = logs.length ? `<table>${logs.map((l) =>
+    `<tr><td class="mono-sm" style="white-space:nowrap">${esc(new Date(l.ts).toLocaleTimeString())}</td><td>${typeChip(l.type)}</td><td>${esc(l.detail)}</td></tr>`).join('')}</table>`
+    : '<div class="empty">No operations logged yet. Encrypt something to open the trail.</div>'
+}
+onLog(() => { refreshStats(); renderDashLogs(); if (currentPage === 'logs') renderLogs() })
+
+async function copyText(text, msg = 'Copied to clipboard') {
+  try { await navigator.clipboard.writeText(text); toast('✔ ' + msg) }
+  catch {
+    const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta)
+    ta.select(); document.execCommand('copy'); ta.remove(); toast('✔ ' + msg)
+  }
+}
+
+/* ================= ENCRYPT ================= */
+let encFiles = [] // {file, relPath}
+const encState = { algo: 'aes256gcm', keyMode: 'passphrase' }
+
+function renderAlgoPicker() {
+  $('algoPicker').innerHTML = Object.values(ALGOS).map((a) => `
+    <div class="radio-card ${encState.algo === a.id ? 'sel' : ''}" data-algo="${a.id}">
+      <span class="rc-tag">${a.auth ? 'AUTHENTICATED' : ''}</span>
+      <div class="rc-name">${esc(a.name)}</div>
+      <div class="rc-blurb">${esc(a.blurb)}</div>
+    </div>`).join('')
+  document.querySelectorAll('[data-algo]').forEach((el) => el.onclick = () => { encState.algo = el.dataset.algo; renderAlgoPicker() })
+}
+function setKeyMode(segId, mode, onChange) {
+  document.querySelectorAll(`#${segId} button`).forEach((b) => b.classList.toggle('sel', b.dataset.mode === mode))
+  onChange(mode)
+}
+function setEncKeyMode(mode) {
+  encState.keyMode = mode
+  setKeyMode('keyModeSeg', mode, () => {})
+  $('passFields').style.display = mode === 'passphrase' ? '' : 'none'
+  $('genFields').style.display = mode === 'generated' ? '' : 'none'
+}
+document.querySelectorAll('#keyModeSeg button').forEach((b) => b.onclick = () => setEncKeyMode(b.dataset.mode))
+
+function addEncFiles(list) {
+  let added = 0
+  for (const f of list) {
+    const relPath = f.webkitRelativePath || f.name
+    if (!encFiles.some((x) => x.relPath === relPath && x.file.size === f.size)) { encFiles.push({ file: f, relPath }); added++ }
+  }
+  renderEncFiles()
+  if (added) toast(`▣ ${added} file(s) staged — review paths before encrypting`)
+}
+async function walkEntry(entry, base = '') {
+  if (entry.isFile) {
+    const file = await new Promise((res, rej) => entry.file(res, rej))
+    const relPath = base ? base + '/' + file.name : file.name
+    if (!encFiles.some((x) => x.relPath === relPath && x.file.size === file.size)) encFiles.push({ file, relPath })
+  } else if (entry.isDirectory) {
+    const reader = entry.createReader()
+    let batch
+    do {
+      batch = await new Promise((res, rej) => reader.readEntries(res, rej))
+      for (const e of batch) await walkEntry(e, base ? base + '/' + entry.name : entry.name)
+    } while (batch.length)
+  }
+}
+function renderEncFiles() {
+  const wrap = $('encFileList')
+  $('encCount').textContent = encFiles.length ? `${encFiles.length} file(s) · ${fmtBytes(encFiles.reduce((a, x) => a + x.file.size, 0))} total` : ''
+  if (!encFiles.length) { wrap.innerHTML = ''; $('detectedPath').style.display = 'none'; return }
+  wrap.innerHTML = `<table><tr><th>File</th><th>Path on this device</th><th style="text-align:right">Size</th><th></th></tr>${encFiles.map((x, i) => `
+    <tr><td>${esc(x.file.name)}</td><td class="mono-sm">${esc(x.relPath)}</td><td style="text-align:right">${fmtBytes(x.file.size)}</td>
+    <td style="text-align:right"><button class="btn sm danger" data-rm="${i}">✕</button></td></tr>`).join('')}</table>`
+  wrap.querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => { encFiles.splice(+b.dataset.rm, 1); renderEncFiles() })
+  const root = encFiles.find((x) => x.relPath.includes('/'))?.relPath.split('/')[0]
+  const dp = $('detectedPath')
+  dp.style.display = ''; dp.style.color = 'var(--green-soft)'
+  dp.textContent = root ? `▣ Detected root folder: "${root}" — label your path above if you wish; paths listed are exactly what will be encrypted.`
+    : '▣ Files staged individually (no folder root detected).'
+}
+$('browseFiles').onclick = () => $('filePicker').click()
+$('browseFolder').onclick = () => $('folderPicker').click()
+$('dropzone').onclick = () => $('filePicker').click()
+$('filePicker').onchange = (e) => { addEncFiles([...e.target.files]); e.target.value = '' }
+$('folderPicker').onchange = (e) => { addEncFiles([...e.target.files]); e.target.value = '' }
+$('clearFiles').onclick = () => { encFiles = []; renderEncFiles() }
+for (const ev of ['dragover', 'dragenter']) $('dropzone').addEventListener(ev, (e) => { e.preventDefault(); $('dropzone').classList.add('dragging') })
+for (const ev of ['dragleave', 'drop']) $('dropzone').addEventListener(ev, (e) => { e.preventDefault(); $('dropzone').classList.remove('dragging') })
+$('dropzone').addEventListener('drop', async (e) => {
+  const items = [...(e.dataTransfer.items || [])].filter((i) => i.kind === 'file')
+  if (items.length && items[0].webkitGetAsEntry) {
+    for (const it of items) { const en = it.webkitGetAsEntry(); if (en) await walkEntry(en) }
+    renderEncFiles(); toast(`▣ Folder staged: ${encFiles.length} file(s)`)
+  } else addEncFiles([...e.dataTransfer.files])
+})
+document.addEventListener('dragover', (e) => e.preventDefault())
+document.addEventListener('drop', (e) => e.preventDefault())
+
+function updatePassMeter() {
+  const pw = $('encPass').value
+  const s = passwordStrength(pw)
+  const m = $('passMeter'); m.style.width = (s.score * 20) + '%'; m.className = 's' + Math.min(s.score, 3) || ''
+  m.className = s.score <= 1 ? '' : s.score === 2 ? 's2' : 's3'
+  $('passHint').textContent = pw ? `Strength: ${s.label} · ~${s.entropy} bits entropy. You'll need this exact passphrase to decrypt.` : "You'll need this exact passphrase to decrypt. Use the Arsenal to forge one."
+}
+$('encPass').addEventListener('input', updatePassMeter)
+$('togglePassVis').onclick = () => { const i = $('encPass'); i.type = i.type === 'password' ? 'text' : 'password' }
+$('genPassBtn').onclick = () => { $('encPass').value = genPassphrase(5); updatePassMeter(); toast('⚄ Passphrase forged — write it down / save it in the vault notes') }
+
+$('encryptBtn').onclick = async () => {
+  if (!encFiles.length) return toast('Stage at least one file or folder first', true)
+  const algo = ALGOS[encState.algo]
+  const passphrase = $('encPass').value
+  const iterations = +$('encIter').value
+  if (encState.keyMode === 'passphrase' && passphrase.length < 6) return toast('Passphrase must be at least 6 characters', true)
+  const wantSeal = encState.keyMode === 'generated' && $('optSealVault').checked
+  if (wantSeal && !isVaultUnlocked()) {
+    const ok = await confirmAction('Vault is locked', 'You asked to seal generated keys into the vault, but the vault is locked. Continue WITHOUT sealing (keys will only be in the downloaded keyfile)?', 'Continue unsealed')
+    if (!ok) { showPage('vault'); return }
+  }
+  const btn = $('encryptBtn'); btn.disabled = true; btn.textContent = 'Encrypting…'
+  $('encProgressWrap').style.display = ''
+  const term = $('encTerm'); term.innerHTML = ''
+  $('encResults').innerHTML = ''
+  termLine(term, `[$] lockbit --encrypt --algo ${algo.name} --files ${encFiles.length}`, 't-green')
+  const outputs = []; const keyRecords = []
+  let failed = 0
+  try {
+    for (let i = 0; i < encFiles.length; i++) {
+      const { file, relPath } = encFiles[i]
+      termLine(term, `[${i + 1}/${encFiles.length}] ${relPath}`, 't-cyan')
+      const data = new Uint8Array(await file.arrayBuffer())
+      const frac = { hash: 0.15, keys: 0.35, encrypt: 0.7, hmac: 0.85, done: 1 }
+      const res = await encryptContainer({
+        data, name: file.name, mime: file.type, algoId: encState.algo,
+        keyMode: encState.keyMode === 'passphrase' ? 'passphrase' : 'rawkey',
+        passphrase, iterations, hideName: $('optHideNames').checked,
+        onStep: (k, msg) => { termLine(term, '  › ' + msg, 't-dim'); setBar('encBar', 'encBarLabel', ((i + (frac[k] ?? 0.5)) / encFiles.length) * 100) },
+      })
+      const outName = relPath + '.lockbit'
+      outputs.push({ name: outName, bytes: res.bytes, sha: res.sha256, rawKey: res.rawKeyB64 })
+      if (res.rawKeyB64) {
+        keyRecords.push({ file: relPath, key: res.rawKeyB64, algo: algo.name })
+        if (wantSeal && isVaultUnlocked()) {
+          await vaultSealKey({ label: file.name + '.lockbit', algoId: encState.algo, rawKeyB64: res.rawKeyB64, jobId: uid() })
+          termLine(term, '  › key sealed into vault ✔', 't-amber')
+        }
+      }
+      await addLog('encrypt_success', `Sealed "${relPath}" with ${algo.name} [SHA-256:${res.sha256.slice(0, 12)}…]`, { algo: encState.algo, file: relPath, size: file.size })
+      termLine(term, `  ✔ sealed → ${outName} (${fmtBytes(res.bytes.length)})`, 't-green')
+      setBar('encBar', 'encBarLabel', ((i + 1) / encFiles.length) * 100)
+    }
+  } catch (err) {
+    failed++
+    termLine(term, '✕ ' + err.message, 't-red')
+    await addLog('error', 'Encryption failed: ' + err.message)
+  }
+  // downloads
+  const links = []
+  const makeUrl = (bytes, mime = 'application/octet-stream') => URL.createObjectURL(new Blob([bytes], { type: mime }))
+  if ($('optZip').checked && outputs.length > 1) {
+    const zip = new JSZip()
+    outputs.forEach((o) => zip.file(o.name, o.bytes))
+    if (keyRecords.length) zip.file('LOCKBIT-KEYS.txt', buildKeyfile(keyRecords))
+    zip.file('lockbit-manifest.json', JSON.stringify(outputs.map((o) => ({ file: o.name, sha256: o.sha })), null, 2))
+    const zb = await zip.generateAsync({ type: 'uint8array' })
+    links.push({ label: `⬇ Download ZIP bundle (${outputs.length} containers${keyRecords.length ? ' + keyfile' : ''})`, url: makeUrl(zb, 'application/zip'), name: 'lockbit-bundle.zip' })
+  } else {
+    outputs.forEach((o) => links.push({ label: '⬇ ' + o.name, url: makeUrl(o.bytes), name: o.name.split('/').pop() }))
+    if (keyRecords.length) links.push({ label: '⬇ LOCKBIT-KEYS.txt (secret!)', url: makeUrl(new TextEncoder().encode(buildKeyfile(keyRecords)), 'text/plain'), name: 'LOCKBIT-KEYS.txt' })
+  }
+  $('encResults').innerHTML = `
+    ${keyRecords.length === 1 ? `<div class="mb"><div class="hint" style="color:var(--amber)">⚠ GENERATED KEY — copy it now or download the keyfile${wantSeal && isVaultUnlocked() ? ' (also sealed in your vault)' : ''}:</div><div class="keybox mt">${esc(keyRecords[0].key)}</div><div class="row mt"><button class="btn sm" id="copyGenKey">Copy key</button></div></div>` : ''}
+    <div class="row">${links.map((l, i) => `<a class="btn sm ${i === 0 ? 'primary' : ''}" href="${l.url}" download="${esc(l.name)}">${esc(l.label)}</a>`).join('')}</div>
+    <p class="hint mt">Originals on your device were not modified or deleted. Store the .lockbit containers + keys somewhere safe; the keyfile is a master secret — treat it like cash.</p>`
+  if (keyRecords.length === 1) $('copyGenKey').onclick = () => copyText(keyRecords[0].key, 'Generated key copied')
+  termLine(term, failed ? '✕ Pipeline finished with errors.' : '✔ All containers sealed. Stay frosty.', failed ? 't-red' : 't-green')
+  await addLog('encrypt_success', `Batch complete: ${outputs.length} container(s) sealed with ${algo.name}${keyRecords.length ? `, ${keyRecords.length} key(s) generated` : ''}`)
+  refreshStats(); renderVaultEntries()
+  btn.disabled = false; btn.textContent = '⚿ Encrypt now'
+  if (!failed) toast(`✔ ${outputs.length} file(s) sealed with ${algo.name}`)
+}
+function buildKeyfile(records) {
+  return ['LOCKBIT KEYFILE — TOP SECRET',
+    'These raw keys decrypt the .lockbit containers listed below. Anyone with this file can decrypt them.',
+    'Store offline. Never email or upload it.', '',
+    ...records.map((r) => `${r.file}  [${r.algo}]\n${r.key}`), '',
+    `Generated: ${new Date().toISOString()}`].join('\n')
+}
+
+/* ================= DECRYPT ================= */
+let decFiles = [] // {file, name}
+const decState = { mode: 'passphrase' }
+let keyfileMap = {}
+
+function setDecMode(mode) {
+  decState.mode = mode
+  setKeyMode('decKeySeg', mode, () => {})
+  $('decPassFields').style.display = mode === 'passphrase' ? '' : 'none'
+  $('decRawFields').style.display = mode === 'rawkey' ? '' : 'none'
+  $('decVaultFields').style.display = mode === 'vault' ? '' : 'none'
+  if (mode === 'vault') fillDecryptVault()
+}
+document.querySelectorAll('#decKeySeg button').forEach((b) => b.onclick = () => setDecMode(b.dataset.mode))
+
+async function addDecFiles(list) {
+  for (const f of list) if (!decFiles.some((x) => x.file.name === f.name && x.file.size === f.size)) decFiles.push({ file: f, name: f.name })
+  renderDecInfo()
+}
+async function renderDecInfo() {
+  $('decFileHint').textContent = decFiles.length ? `${decFiles.length} container(s) staged` : 'Nothing selected yet'
+  if (!decFiles.length) { $('decInfo').innerHTML = ''; return }
+  let rows = ''
+  for (const d of decFiles) {
+    try {
+      const slice = new Uint8Array(await d.file.slice(0, 65536).arrayBuffer())
+      const { header } = parseContainer(slice)
+      rows += `<tr><td>${esc(d.name)}</td><td><span class="chip">${esc(ALGOS[header.algo]?.name || header.algo)}</span></td><td class="mono-sm">${esc(header.keyMode)} · ${esc(header.name)} · ${fmtBytes(header.size)}</td></tr>`
+    } catch { rows += `<tr><td>${esc(d.name)}</td><td colspan="2" style="color:var(--amber)">unrecognised header — still attempted at decrypt</td></tr>` }
+  }
+  $('decInfo').innerHTML = `<table><tr><th>Container</th><th>Algorithm</th><th>Header intel</th></tr>${rows}</table>`
+}
+$('decDropzone').onclick = () => $('decPicker').click()
+$('decPicker').onchange = (e) => { addDecFiles([...e.target.files]); e.target.value = '' }
+for (const ev of ['dragover', 'dragenter']) $('decDropzone').addEventListener(ev, (e) => { e.preventDefault(); $('decDropzone').classList.add('dragging') })
+for (const ev of ['dragleave', 'drop']) $('decDropzone').addEventListener(ev, (e) => { e.preventDefault(); $('decDropzone').classList.remove('dragging') })
+$('decDropzone').addEventListener('drop', (e) => { e.preventDefault(); addDecFiles([...e.dataTransfer.files]) })
+
+$('decKeyfile').onchange = async (e) => {
+  const f = e.target.files[0]; if (!f) return
+  const txt = await f.text()
+  keyfileMap = {}
+  for (const line of txt.split('\n')) {
+    const m = line.match(/^(.+?)\s*::\s*([A-Za-z0-9+/=]{20,})\s*$/)
+    if (m) keyfileMap[m[1].split('/').pop().replace(/\.lockbit$/i, '').toLowerCase()] = m[2]
+    else if (/^[A-Za-z0-9+/=]{40,}$/.test(line.trim())) keyfileMap['__single__'] = line.trim()
+  }
+  toast(`▣ Keyfile parsed (${Object.keys(keyfileMap).length} key(s))`)
+  e.target.value = ''
+}
+function fillDecryptVault() {
+  const sel = $('decVaultPick'); const entries = getVaultEntries()
+  const unlocked = isVaultUnlocked()
+  sel.innerHTML = !unlocked
+    ? '<option value="">— vault locked: unlock it on the Vault page —</option>'
+    : entries.length ? entries.map((x) => `<option value="${x.id}">${esc(x.label)} · ${esc(ALGOS[x.algoId]?.name || x.algoId)} · fp:${x.fingerprint}</option>`).join('')
+    : '<option value="">— no keys sealed yet —</option>'
+  $('decVaultHint').textContent = unlocked
+    ? 'Pick the sealed key for this container — or leave any entry selected and LockBit auto-matches by key fingerprint when the header carries one.'
+    : 'Vault must be unlocked (Vault page) to use sealed keys.'
+}
+
+$('decryptBtn').onclick = async () => {
+  if (!decFiles.length) return toast('Stage a .lockbit container first', true)
+  const btn = $('decryptBtn'); btn.disabled = true; btn.textContent = 'Decrypting…'
+  $('decProgressWrap').style.display = ''
+  const term = $('decTerm'); term.innerHTML = ''
+  $('decResults').innerHTML = ''
+  termLine(term, '[$] lockbit --decrypt', 't-cyan')
+  let vaultRawCache = {}
+  const outputs = []
+  try {
+    for (let i = 0; i < decFiles.length; i++) {
+      const d = decFiles[i]
+      termLine(term, `[${i + 1}/${decFiles.length}] ${d.name}`, 't-cyan')
+      const bytes = new Uint8Array(await d.file.arrayBuffer())
+      const { header } = parseContainer(bytes)
+      let secret = null
+      if (decState.mode === 'passphrase') { secret = $('decPass').value; if (!secret) throw new Error('Enter the passphrase') }
+      else if (decState.mode === 'rawkey') {
+        const base = d.name.replace(/\.lockbit$/i, '').toLowerCase()
+        secret = keyfileMap[base] || keyfileMap['__single__'] || $('decRaw').value.replace(/\s+/g, '')
+        if (!secret) throw new Error('No raw key supplied (paste it or load the keyfile)')
+      } else {
+        // vault: auto-match by fingerprint first, else chosen entry
+        secret = await vaultKeyForFingerprint(header.keyFp)
+        if (!secret) {
+          const id = $('decVaultPick').value
+          if (!id) throw new Error('Vault locked or no matching key — unlock the vault / pick an entry')
+          if (!vaultRawCache[id]) vaultRawCache[id] = await vaultRevealKey(id)
+          secret = vaultRawCache[id]
+        } else termLine(term, '  › vault key auto-matched by fingerprint ✔', 't-amber')
+      }
+      termLine(term, `  › opening ${ALGOS[header.algo]?.name || header.algo} container (keyMode: ${header.keyMode})…`, 't-dim')
+      const { data, manifest } = await decryptContainer(bytes, secret)
+      const actual = await sha256Hex(data)
+      if (actual !== manifest.sha256) throw new Error('Fingerprint mismatch after decryption — aborting this file')
+      const outPath = header.hideName ? manifest.name : manifest.name
+      outputs.push({ name: outPath, bytes: data, mime: manifest.mime })
+      await addLog('decrypt_success', `Opened "${d.name}" → "${outPath}" with ${ALGOS[header.algo]?.name || header.algo} [SHA-256 verified]`, { file: d.name })
+      termLine(term, `  ✔ restored → ${outPath} (${fmtBytes(data.length)}) · fingerprint verified`, 't-green')
+      setBar('decBar', 'decBarLabel', ((i + 1) / decFiles.length) * 100)
+    }
+  } catch (err) {
+    termLine(term, '✕ ' + err.message, 't-red')
+    await addLog('error', 'Decryption failed: ' + err.message)
+    toast('✕ ' + err.message, true)
+  }
+  if (outputs.length) {
+    const links = []
+    if (outputs.length > 1) {
+      const zip = new JSZip(); outputs.forEach((o) => zip.file(o.name, o.bytes))
+      const zb = await zip.generateAsync({ type: 'uint8array' })
+      links.push({ url: URL.createObjectURL(new Blob([zb], { type: 'application/zip' })), name: 'lockbit-restored.zip', label: `⬇ Download restored ZIP (${outputs.length} files)` })
+    } else {
+      const o = outputs[0]
+      links.push({ url: URL.createObjectURL(new Blob([o.bytes], { type: o.mime })), name: o.name, label: '⬇ ' + o.name })
+    }
+    $('decResults').innerHTML = `<div class="row">${links.map((l, i) => `<a class="btn sm ${i === 0 ? 'primary' : ''}" href="${l.url}" download="${esc(l.name)}">${esc(l.label)}</a>`).join('')}</div>`
+    termLine(term, '✔ Decryption complete. Files verified against SHA-256 fingerprints.', 't-green')
+    toast(`✔ ${outputs.length} file(s) restored & verified`)
+  }
+  btn.disabled = false; btn.textContent = '🔓 Decrypt & download'
+  refreshStats()
+}
+
+/* ================= VAULT ================= */
+function renderVault() {
+  const meta = vaultMeta()
+  $('vaultSetupForm').style.display = meta ? 'none' : ''
+  $('vaultUnlockForm').style.display = meta ? '' : 'none'
+  const unlocked = isVaultUnlocked()
+  $('vaultLockedBox').style.display = unlocked ? 'none' : ''
+  $('vaultOpenBox').style.display = unlocked ? '' : 'none'
+  if (meta && !unlocked) $('vaultState').innerHTML = `<div class="card mb" style="border-color:var(--amber)"><span class="chip amber">VAULT SEALED</span> <span class="hint">Created ${esc(new Date(meta.created).toLocaleString())} · PBKDF2-SHA256 × ${meta.iter.toLocaleString()}</span></div>`
+  else if (meta && unlocked) $('vaultState').innerHTML = `<div class="card mb"><span class="chip">VAULT OPEN</span> <span class="hint">Master key resident in memory only · lock it when you step away</span></div>`
+  else $('vaultState').innerHTML = ''
+  renderVaultEntries(); refreshChrome()
+}
+function renderVaultEntries() {
+  const wrap = $('vaultEntries'); const entries = getVaultEntries()
+  if (!wrap) return
+  wrap.innerHTML = entries.length ? `<table><tr><th>Label</th><th>Algorithm</th><th>Fingerprint</th><th>Sealed</th><th style="text-align:right">Actions</th></tr>${entries.map((e) => `
+    <tr><td>${esc(e.label)}</td><td><span class="chip">${esc(ALGOS[e.algoId]?.name || e.algoId)}</span></td>
+    <td class="mono-sm">fp:${e.fingerprint}</td><td class="mono-sm">${esc(new Date(e.created).toLocaleString())}</td>
+    <td style="text-align:right;white-space:nowrap">
+      <button class="btn sm" data-usekey="${e.id}">Use in Decrypt</button>
+      <button class="btn sm" data-copykey="${e.id}" ${isVaultUnlocked() ? '' : 'disabled'}>Copy key</button>
+      <button class="btn sm danger" data-delkey="${e.id}">✕</button>
+    </td></tr>`).join('')}</table>`
+    : '<div class="empty">No keys sealed yet. Generate a key during encryption (with vault unlocked) to store one here.</div>'
+  wrap.querySelectorAll('[data-copykey]').forEach((b) => b.onclick = async () => {
+    try { const raw = await vaultRevealKey(b.dataset.copykey); await copyText(raw, 'Vault key copied — handle like a master secret') }
+    catch (err) { toast('✕ ' + err.message, true) }
+  })
+  wrap.querySelectorAll('[data-usekey]').forEach((b) => b.onclick = () => {
+    setDecMode('vault'); showPage('decrypt'); fillDecryptVault()
+    const sel = $('decVaultPick'); if (sel) sel.value = b.dataset.usekey
+    toast('▣ Vault key staged for decryption')
+  })
+  wrap.querySelectorAll('[data-delkey]').forEach((b) => b.onclick = async () => {
+    if (!await confirmAction('Delete vault entry?', 'This sealed key will be permanently removed from this device. Files sealed with it will no longer open via the vault.', 'Delete key')) return
+    vaultDeleteEntry(b.dataset.delkey)
+    await addLog('key_deleted', 'Vault entry deleted')
+    renderVaultEntries(); refreshStats(); toast('Vault entry destroyed')
+  })
+}
+function updateVaultMeter() {
+  const s = passwordStrength($('vaultNewPass').value)
+  const m = $('vaultMeter'); m.style.width = (s.score * 20) + '%'; m.className = s.score <= 1 ? '' : s.score === 2 ? 's2' : 's3'
+}
+$('vaultNewPass').addEventListener('input', updateVaultMeter)
+$('vaultSetupBtn').onclick = async () => {
+  const p1 = $('vaultNewPass').value, p2 = $('vaultNewPass2').value
+  if (p1.length < 8) return toast('Master passphrase needs 8+ characters', true)
+  if (p1 !== p2) return toast('Master passphrases do not match', true)
+  try { await vaultSetup(p1); $('vaultNewPass').value = $('vaultNewPass2').value = ''; toast('✔ Vault created & unlocked'); renderVault(); refreshStats() }
+  catch (e) { toast('✕ ' + e.message, true) }
+}
+$('vaultUnlockBtn').onclick = async () => {
+  try { await vaultUnlock($('vaultPass').value); $('vaultPass').value = ''; toast('✔ Vault unlocked'); renderVault(); fillDecryptVault() }
+  catch (e) { toast('✕ ' + e.message, true) }
+}
+$('vaultPass').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('vaultUnlockBtn').click() })
+$('vaultLockBtn').onclick = async () => { vaultLock(); await addLog('vault_locked', 'Vault locked by operator'); renderVault(); fillDecryptVault(); toast('Vault locked') }
+$('vaultDestroyBtn').onclick = async () => {
+  if (!await confirmAction('Destroy the vault?', 'ALL sealed keys on this device will be permanently deleted. Files sealed with those keys cannot be opened via this vault again.', '☠ Destroy vault')) return
+  localStorage.removeItem('lb_vault'); localStorage.removeItem('lb_vault_entries'); vaultLock()
+  await addLog('vault_destroyed', 'Vault and all sealed entries destroyed')
+  renderVault(); refreshStats(); toast('Vault destroyed')
+}
+
+/* ================= LOGS ================= */
+function logMatcher(l, filter, q) {
+  let ok = true
+  if (filter === 'encrypt') ok = l.type.startsWith('encrypt')
+  else if (filter === 'decrypt') ok = l.type.startsWith('decrypt')
+  else if (filter === 'vault') ok = l.type.startsWith('vault') || l.type.startsWith('key')
+  else if (filter === 'note') ok = l.type.startsWith('note')
+  else if (filter === 'key') ok = l.type.startsWith('key')
+  else if (filter === 'error') ok = l.type.startsWith('error') || l.type.includes('failed')
+  else if (filter === 'system') ok = l.type === 'system' || l.type.startsWith('connection')
+  if (q) ok = ok && JSON.stringify(l).toLowerCase().includes(q.toLowerCase())
+  return ok
+}
+function renderLogs() {
+  const filter = $('logFilter').value, q = $('logSearch').value
+  const logs = getLogs().filter((l) => logMatcher(l, filter, q)).slice(0, 250)
+  $('logsTableWrap').innerHTML = logs.length
+    ? `<div style="overflow-x:auto"><table><tr><th>Timestamp</th><th>Event</th><th>Detail</th><th>Algo</th></tr>${logs.map((l) => `
+      <tr><td class="mono-sm" style="white-space:nowrap">${esc(new Date(l.ts).toLocaleString())}</td><td>${typeChip(l.type)}</td>
+      <td>${esc(l.detail)}${l.file ? `<div class="mono-sm">${esc(l.file)}</div>` : ''}</td>
+      <td>${l.algo ? `<span class="chip cyan">${esc(ALGOS[l.algo]?.name || l.algo)}</span>` : '<span class="mono-sm">—</span>'}</td></tr>`).join('')}</table></div>`
+    : '<div class="empty">No log entries match. Operations land here automatically.</div>'
+}
+$('logFilter').onchange = renderLogs
+$('logSearch').addEventListener('input', renderLogs)
+$('exportLogsBtn').onclick = () => {
+  downloadBytes(new TextEncoder().encode(JSON.stringify(getLogs(), null, 2)), 'lockbit-audit-logs.json', 'application/json')
+  addLog('system', 'Audit log exported as JSON')
+}
+$('clearLogsBtn').onclick = async () => {
+  if (!await confirmAction('Purge audit logs?', 'All local log entries will be deleted. (Copies already synced to Firebase are not affected.)', 'Purge logs')) return
+  clearLogs(); await addLog('system', 'Audit log purged by operator'); renderLogs(); refreshStats(); toast('Logs purged')
+}
+
+/* ================= NOTES ================= */
+function renderNotes() {
+  const notes = getNotes()
+  $('notesList').innerHTML = notes.length ? notes.map((n) => `
+    <div class="card note-card mb" id="note-${n.id}">
+      <div class="row between"><h3 style="margin:0">&#9998; ${esc(n.title)}</h3><button class="btn sm danger" data-notedel="${n.id}">✕</button></div>
+      <div class="hint mt">Sealed ${esc(new Date(n.created).toLocaleString())} · ciphertext ${fmtBytes(Math.ceil(n.data.length * 0.75))} · AES-256-GCM</div>
+      <input type="password" class="mt" placeholder="Note passphrase to open…" id="np-${n.id}" autocomplete="off" />
+      <div class="row mt"><button class="btn sm" data-noteopen="${n.id}">🔓 Open note</button></div>
+      <div class="mt" data-noteout="${n.id}"></div>
+    </div>`).join('')
+    : '<div class="card"><div class="empty">No sealed notes yet.<br/>Create one on the left — only ciphertext is ever stored.</div></div>'
+  $('notesList').querySelectorAll('[data-noteopen]').forEach((b) => b.onclick = async () => {
+    const note = getNotes().find((x) => x.id === b.dataset.noteopen)
+    const pass = $('np-' + note.id).value
+    const out = document.querySelector(`[data-noteout="${note.id}"]`)
+    try {
+      const text = await decryptTextPass(note, pass)
+      out.innerHTML = `<div class="keybox" style="border-color:var(--green);color:var(--green-soft);white-space:pre-wrap">${esc(text)}</div>`
+      await addLog('note_opened', `Opened secure note "${note.title}"`)
+    } catch { out.innerHTML = '<div class="hint" style="color:var(--red)">✕ Wrong passphrase — note stays sealed.</div>'; addLog('error', `Failed to open note "${note.title}" (wrong passphrase)`) }
+  })
+  $('notesList').querySelectorAll('[data-notedel]').forEach((b) => b.onclick = async () => {
+    if (!await confirmAction('Delete note?', 'This note and its ciphertext will be permanently deleted from this device.', 'Delete note')) return
+    const notes2 = getNotes().filter((x) => x.id !== b.dataset.notedel)
+    saveNotes(notes2); await addLog('note_deleted', 'A secure note was deleted'); renderNotes(); refreshStats()
+  })
+}
+$('noteCreateBtn').onclick = async () => {
+  const title = $('noteTitle').value.trim(), pass = $('notePass').value, body = $('noteBody').value
+  if (!title) return toast('Give the note a title', true)
+  if (pass.length < 6) return toast('Note passphrase needs 6+ characters', true)
+  if (!body.trim()) return toast('Note content is empty', true)
+  const enc = await encryptTextPass(body, pass)
+  const notes = getNotes()
+  notes.unshift({ id: uid(), title, created: new Date().toISOString(), ...enc })
+  saveNotes(notes)
+  $('noteTitle').value = $('notePass').value = $('noteBody').value = ''
+  await addLog('note_created', `Sealed secure note "${title}" (AES-256-GCM under its own passphrase)`)
+  renderNotes(); refreshStats(); toast('✔ Note sealed — only ciphertext is stored')
+}
+
+/* ================= ARSENAL ================= */
+let rsaPair = null
+try { rsaPair = JSON.parse(localStorage.getItem('lb_rsa') || 'null') } catch { rsaPair = null }
+async function renderRsa() {
+  if (!rsaPair) { $('rsaOut').innerHTML = '<div class="hint">No keypair yet — generate one to run the GPG lab.</div>'; return }
+  const fp = (await sha256Hex(JSON.stringify(rsaPair.pub))).slice(0, 32)
+  $('rsaOut').innerHTML = `
+    <div class="hint">Keypair fingerprint <span class="chip cyan">${fp}…</span> · RSA-OAEP-SHA256 2048 · stored only on this device</div>
+    <label class="f">Public key (JWK) — shareable</label>
+    <div class="keybox" style="border-color:var(--line2);color:var(--green-soft);max-height:90px;overflow:auto">${esc(JSON.stringify(rsaPair.pub))}</div>
+    <div class="row mt"><button class="btn sm" id="rsaCopyPub">Copy public key</button><button class="btn sm" id="rsaCopyPriv">Copy private key ⚠</button></div>`
+  $('rsaCopyPub').onclick = () => copyText(JSON.stringify(rsaPair.pub), 'Public key copied')
+  $('rsaCopyPriv').onclick = () => copyText(JSON.stringify(rsaPair.priv), 'Private key copied — keep secret!')
+}
+$('rsaGenBtn').onclick = async () => {
+  rsaPair = await rsaGenerate()
+  localStorage.setItem('lb_rsa', JSON.stringify(rsaPair))
+  await addLog('system', 'RSA-OAEP 2048 keypair generated (GPG lab)')
+  renderRsa(); toast('✔ RSA keypair generated')
+}
+$('rsaEncBtn').onclick = async () => {
+  if (!rsaPair) return toast('Generate a keypair first', true)
+  const txt = $('rsaPlain').value
+  if (!txt) return toast('Enter plaintext to encrypt', true)
+  try { $('rsaCipher').value = await rsaEncryptText(rsaPair.pub, txt); await addLog('system', 'RSA-OAEP text encryption performed'); toast('✔ Encrypted with public key') }
+  catch (e) { toast('✕ ' + e.message, true) }
+}
+$('rsaDecBtn').onclick = async () => {
+  if (!rsaPair) return toast('No private key on this device', true)
+  try { $('rsaPlain').value = await rsaDecryptText(rsaPair.priv, $('rsaCipher').value.trim()); await addLog('system', 'RSA-OAEP text decryption performed'); toast('✔ Decrypted with private key') }
+  catch (e) { toast('✕ Decryption failed — wrong key or corrupted ciphertext', true) }
+}
+async function hashShow(label, buf) {
+  const h256 = await sha256Hex(buf)
+  let h512 = ''
+  try { h512 = [...new Uint8Array(await crypto.subtle.digest('SHA-512', buf))].map((b) => b.toString(16).padStart(2, '0')).join('') } catch {}
+  $('hashOut').innerHTML = `<div class="hint mb">${esc(label)}</div>
+    <label class="f">SHA-256</label><div class="keybox" style="border-color:var(--line2);color:var(--green-soft)">${h256}</div>
+    ${h512 ? `<label class="f">SHA-512</label><div class="keybox" style="border-color:var(--line2);color:var(--cyan);max-height:110px;overflow:auto">${h512}</div>` : ''}`
+  await addLog('system', `Fingerprint computed (${label}) [SHA-256:${h256.slice(0, 12)}…]`)
+}
+$('hashTextBtn').onclick = () => {
+  const t = $('hashText').value
+  if (!t) return toast('Type some text first', true)
+  hashShow(`text: "${t.slice(0, 40)}${t.length > 40 ? '…' : ''}"`, new TextEncoder().encode(t))
+}
+$('hashFile').onchange = async (e) => {
+  const f = e.target.files[0]; if (!f) return
+  hashShow(`file: ${f.name} (${fmtBytes(f.size)})`, await f.arrayBuffer())
+  e.target.value = ''
+}
+$('forgeLen').addEventListener('input', () => $('forgeLenVal').textContent = $('forgeLen').value)
+$('forgeBtn').onclick = () => {
+  $('forgeOut').textContent = genPassword(+$('forgeLen').value, { digits: $('forgeDigits').checked, symbols: $('forgeSymbols').checked })
+}
+$('forgeCopyBtn').onclick = () => copyText($('forgeOut').textContent, 'Forged password copied')
+$('diceBtn').onclick = () => { $('diceOut').textContent = genPassphrase(5) }
+$('diceCopyBtn').onclick = () => copyText($('diceOut').textContent, 'Passphrase copied')
+
+/* ================= SETTINGS / FIREBASE ================= */
+function renderFbSettings() {
+  const cfg = storedConfig() || {}
+  $('fbApiKey').value = cfg.apiKey || ''; $('fbAuthDomain').value = cfg.authDomain || ''
+  $('fbProjectId').value = cfg.projectId || ''; $('fbStorageBucket').value = cfg.storageBucket || ''
+  $('fbSender').value = cfg.messagingSenderId || ''; $('fbAppId').value = cfg.appId || ''
+  $('fbState').innerHTML = isConfigured()
+    ? `<span class="chip">● LIVE SYNC</span> <span class="hint">Mirroring audit logs to Firestore project <b style="color:var(--green-soft)">${esc(cfg.projectId)}</b> · collection <span class="kbd">lockbit_logs</span></span>`
+    : `<span class="chip amber">● LOCAL DEMO MODE</span> <span class="hint">Logs &amp; vault live only in this browser until you connect Firebase below (or via VITE_FIREBASE_* env vars).</span>`
+  refreshChrome()
+}
+$('fbSaveBtn').onclick = async () => {
+  const cfg = {
+    apiKey: $('fbApiKey').value.trim(), authDomain: $('fbAuthDomain').value.trim(),
+    projectId: $('fbProjectId').value.trim(), storageBucket: $('fbStorageBucket').value.trim(),
+    messagingSenderId: $('fbSender').value.trim(), appId: $('fbAppId').value.trim(),
+  }
+  if (!cfg.apiKey || !cfg.projectId || !cfg.appId) return toast('API key, Project ID and App ID are required', true)
+  saveConfig(cfg); renderFbSettings(); refreshStats()
+  await addLog('system', `Firebase config saved — syncing logs to project "${cfg.projectId}"`)
+  toast('✔ Firebase config saved — logs now mirror to Firestore')
+}
+$('fbTestBtn').onclick = async () => {
+  const btn = $('fbTestBtn'); btn.disabled = true; btn.textContent = 'Testing…'
+  try { const r = await testConnection(); toast(`✔ Firebase connected — test doc ${r.id} written to lockbit_logs`); await addLog('connection_test', `Firestore connection test OK (project ${r.projectId})`) }
+  catch (e) { toast('✕ Firebase test failed: ' + e.message, true); await addLog('error', 'Firebase connection test failed: ' + e.message) }
+  btn.disabled = false; btn.textContent = 'Test connection'
+}
+$('fbClearBtn').onclick = async () => {
+  saveConfig(null); renderFbSettings(); refreshStats()
+  await addLog('system', 'Firebase disconnected — back to local demo mode')
+  toast('Firebase disconnected')
+}
+$('wipeBtn').onclick = async () => {
+  if (!await confirmAction('☠ WIPE EVERYTHING?', 'All local LockBit data (logs, vault & sealed keys, notes, Firebase config, RSA keys) will be permanently deleted from this device. Downloaded .lockbit files are unaffected.', '☠ Wipe it all')) return
+  wipeAll(); localStorage.removeItem('lb_rsa')
+  rsaPair = null; encFiles = []; decFiles = []
+  renderEncFiles(); renderDecInfo(); renderVault(); renderNotes(); renderFbSettings(); renderRsa()
+  await addLog('system', 'Local LockBit data wiped by operator — fresh install state')
+  refreshStats(); renderDashLogs(); showPage('dashboard')
+  toast('Local data wiped')
+}
+
+/* ================= boot ================= */
+async function probeCrypto() {
+  try {
+    const k = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+    const iv = crypto.getRandomValues(new Uint8Array(12))
+    const c = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode('lockbit-probe'))
+    await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, k, c)
+    $('cryptoStatus').textContent = 'WebCrypto: AES-GCM ready'
+    $('modCrypto').textContent = 'AES-GCM ✔'
+  } catch {
+    $('cryptoStatus').textContent = 'WebCrypto: NOT AVAILABLE (needs HTTPS / localhost)'
+    $('cryptoDot').style.background = 'var(--red)'
+    $('modCrypto').textContent = 'unavailable'
+  }
+}
+;(async function boot() {
+  renderAlgoPicker(); setEncKeyMode('passphrase'); setDecMode('passphrase')
+  renderVaultEntries(); renderRsa(); renderFbSettings(); refreshStats(); renderDashLogs()
+  await probeCrypto(); refreshChrome()
+  if (!getLogs().length) await addLog('system', 'LockBit studio initialised — audit log database online (local)')
+  await typeLines($('bootTerm'), [
+    ['$ lockbit --boot --gui hacker-vibe', 't-dim', 10],
+    ['▣ WebCrypto engine .......... ' + ($('modCrypto').textContent.includes('✔') ? 'ONLINE' : 'CHECK'), 't-green', 12],
+    ['▣ Cipher suites ............. AES-256-GCM / AES-128-GCM / AES-256-CBC+HMAC', 't-green', 12],
+    [`▣ Audit-log database ........ ${isConfigured() ? 'FIREBASE LIVE → ' + storedConfig().projectId : 'LOCAL DEMO (connect Firebase in Settings)'}`, 't-cyan', 12],
+    [`▣ Key vault ................. ${vaultMeta() ? (isVaultUnlocked() ? 'UNLOCKED' : 'SEALED — unlock on Vault page') : 'NOT CREATED'}`, vaultMeta() ? 't-amber' : 't-dim', 12],
+    ['▣ Plaintext egress .......... NONE — encryption is 100% on-device', 't-green', 12],
+    ['', '', 5],
+    ['root@lockbit:~# awaiting orders, operator_ █', 't-green', 18],
+  ])
+  refreshStats(); renderDashLogs()
+})()
