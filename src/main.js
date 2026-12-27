@@ -637,18 +637,23 @@ async function addDecFiles(list) {
 }
 async function renderDecInfo() {
   $('decFileHint').textContent = decFiles.length ? `${decFiles.length} container(s) staged` : 'Nothing selected yet'
+  const clearRow = $('decClearRow'); if (clearRow) clearRow.style.display = decFiles.length ? '' : 'none'
   if (!decFiles.length) { $('decInfo').innerHTML = ''; return }
   let rows = ''
-  for (const d of decFiles) {
+  for (let i = 0; i < decFiles.length; i++) {
+    const d = decFiles[i]
+    const rm = `<td style="text-align:right"><button type="button" class="btn sm danger" data-dec-rm="${i}" title="Remove">✕</button></td>`
     try {
       const slice = new Uint8Array(await d.file.slice(0, 65536).arrayBuffer())
       const { header } = parseContainer(slice)
-      rows += `<tr><td>${esc(d.name)}</td><td><span class="chip">${esc(ALGOS[header.algo]?.name || header.algo)}</span></td><td class="mono-sm">${esc(header.keyMode)} · ${esc(header.name)} · ${fmtBytes(header.size)}</td></tr>`
-    } catch { rows += `<tr><td>${esc(d.name)}</td><td colspan="2" style="color:var(--amber)">unrecognised header — still attempted at decrypt</td></tr>` }
+      rows += `<tr><td>${esc(d.name)}</td><td><span class="chip">${esc(ALGOS[header.algo]?.name || header.algo)}</span></td><td class="mono-sm">${esc(header.keyMode)} · ${esc(header.name)} · ${fmtBytes(header.size)}</td>${rm}</tr>`
+    } catch { rows += `<tr><td>${esc(d.name)}</td><td colspan="2" style="color:var(--amber)">unrecognised header — still attempted at decrypt</td>${rm}</tr>` }
   }
-  $('decInfo').innerHTML = `<table><tr><th>Container</th><th>Algorithm</th><th>Header intel</th></tr>${rows}</table>`
+  $('decInfo').innerHTML = `<table><tr><th>Container</th><th>Algorithm</th><th>Header intel</th><th></th></tr>${rows}</table>`
+  $('decInfo').querySelectorAll('[data-dec-rm]').forEach((b) => b.onclick = () => { decFiles.splice(+b.dataset.decRm, 1); renderDecInfo() })
 }
 $('decPicker').onchange = (e) => { addDecFiles([...e.target.files]); e.target.value = '' }
+if ($('decClearBtn')) $('decClearBtn').onclick = () => { decFiles = []; renderDecInfo() }
 for (const ev of ['dragover', 'dragenter']) $('decDropzone').addEventListener(ev, (e) => { e.preventDefault(); $('decDropzone').classList.add('dragging') })
 for (const ev of ['dragleave', 'drop']) $('decDropzone').addEventListener(ev, (e) => { e.preventDefault(); $('decDropzone').classList.remove('dragging') })
 $('decDropzone').addEventListener('drop', (e) => { e.preventDefault(); addDecFiles([...e.dataTransfer.files]) })
@@ -725,13 +730,12 @@ $('decryptBtn').onclick = async () => {
   }
   if (outputs.length) {
     const links = []
-    if (outputs.length > 1) {
+    if (outputs.length > 1 && $('optDecZip') && $('optDecZip').checked) {
       const zip = new JSZip(); outputs.forEach((o) => zip.file(o.name, o.bytes))
       const zb = await zip.generateAsync({ type: 'uint8array' })
       links.push({ url: URL.createObjectURL(new Blob([zb], { type: 'application/zip' })), name: 'lockbit-restored.zip', label: `⬇ Download restored ZIP (${outputs.length} files)` })
     } else {
-      const o = outputs[0]
-      links.push({ url: URL.createObjectURL(new Blob([o.bytes], { type: o.mime })), name: o.name, label: '⬇ ' + o.name })
+      outputs.forEach((o) => links.push({ url: URL.createObjectURL(new Blob([o.bytes], { type: o.mime })), name: o.name, label: '⬇ ' + o.name }))
     }
     $('decResults').innerHTML = `<div class="row">${links.map((l, i) => `<a class="btn sm ${i === 0 ? 'primary' : ''}" href="${l.url}" download="${esc(l.name)}">${esc(l.label)}</a>`).join('')}</div>`
     termLine(term, '✔ Decryption complete. Files verified against SHA-256 fingerprints.', 't-green')
