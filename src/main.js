@@ -10,7 +10,8 @@ import {
   vaultSetup, vaultUnlock, vaultLock, vaultSealKey, vaultRevealKey,
   vaultKeyForFingerprint, vaultDeleteEntry, getNotes, saveNotes, wipeAll,
 } from './store.js'
-import { storedConfig, saveConfig, isConfigured, testConnection } from './firebase.js'
+import { storedConfig, saveConfig, isConfigured, testConnection, fetchPasswordBlob } from './firebase.js'
+import { pwdHasVault, pwdIsUnlocked, pwdCreateVault, pwdUnlock, pwdLock, pwdList, pwdAddEntries, pwdRemoveEntry, pwdChangePassphrase, pwdExportBackup, pwdImportBackup, pwdToCsv, parsePasswordCsv } from './passvault.js'
 import JSZip from 'jszip'
 
 const $ = (id) => document.getElementById(id)
@@ -75,6 +76,7 @@ function showPage(name) {
   window.scrollTo({ top: 0, behavior: 'smooth' })
   if (name === 'logs') renderLogs()
   if (name === 'vault') renderVault()
+  if (name === 'passwords') renderPasswords()
   if (name === 'notes') renderNotes()
   if (name === 'decrypt') fillDecryptVault()
   if (name === 'settings') renderFbSettings()
@@ -83,10 +85,11 @@ function showPage(name) {
 /* Navigation clicks are handled instantly by the inline lockbitShowPage()
    in index.html (works even if this module is slow/failed). The module
    listens for its 'lockbit-page' event to run per-page rendering. */
-const PAGE_NAMES = ['dashboard', 'encrypt', 'decrypt', 'vault', 'logs', 'notes', 'tools', 'settings']
+const PAGE_NAMES = ['dashboard', 'encrypt', 'decrypt', 'vault', 'passwords', 'logs', 'notes', 'tools', 'settings']
 function renderPageExtras(name) {
   if (name === 'logs') renderLogs()
   if (name === 'vault') renderVault()
+  if (name === 'passwords') renderPasswords()
   if (name === 'notes') renderNotes()
   if (name === 'decrypt') fillDecryptVault()
   if (name === 'settings') renderFbSettings()
@@ -1026,3 +1029,221 @@ async function probeCrypto() {
   const h0 = location.hash.slice(1).replace(/^page-/, '')
   if (PAGE_NAMES.includes(h0) && h0 !== 'dashboard') showPage(h0)
 })().catch((e) => { console.error(e); if (window.__lbErr) window.__lbErr(e.message) })
+
+/* ---------------- password vault (Google import) ---------------- */
+const PWD_AUTOLOCK_MS = 5 * 60 * 1000
+let pwdLockAt = 0
+let pwdTimerInt = null
+
+function pwdMsg(id, text) { const el = $(id); if (el) el.textContent = text || '' }
+
+function renderPasswords() {
+  const has = pwdHasVault()
+  const open = pwdIsUnlocked()
+  $('pwdNoVault').style.display = has ? 'none' : ''
+  $('pwdLocked').style.display = has && !open ? '' : 'none'
+  $('pwdUnlocked').style.display = open ? '' : 'none'
+  if (open) { renderPwdEntries(); pwdArmLock() } else pwdDisarmLock()
+}
+
+function renderPwdEntries() {
+  let list = []
+  try { list = pwdList() } catch { list = [] }
+  const q = ($('pwdSearch').value || '').trim().toLowerCase()
+  $('pwdCount').textContent = String(list.length)
+  const filtered = q ? list.filter((e) => [e.name, e.url, e.username, e.note].some((v) => String(v || '').toLowerCase().includes(q))) : list
+  const box = $('pwdList')
+  if (!filtered.length) {
+    box.innerHTML = '<p class="hint" style="text-align:left">' + (list.length ? 'No credentials match your search.' : 'Vault is empty — import your Google CSV or add an entry above.') + '</p>'
+    return
+  }
+  box.innerHTML = filtered.map((e) => `
+    <div class="pwd-row">
+      <div class="pwd-meta">
+        <div class="pwd-name">${esc(e.name || '(no name)')}</div>
+        <div class="pwd-sub">${esc(e.username || '—')}${e.url ? ' · ' + esc(e.url) : ''}</div>
+        ${e.note ? `<div class="pwd-note">${esc(e.note)}</div>` : ''}
+      </div>
+      <div class="pwd-passbox"><span class="pwd-pass">••••••••••</span></div>
+      <div class="pwd-actions">
+        <button class="btn sm" data-pwd-reveal="${e.id}">Reveal</button>
+        <button class="btn sm" data-pwd-copy="${e.id}">Copy</button>
+        <button class="btn sm danger" data-pwd-del="${e.id}">Delete</button>
+      </div>
+    </div>`).join('')
+}
+
+$('pwdList').addEventListener('click', async (ev) => {
+  const t = ev.target.closest('button')
+  if (!t) return
+  const id = t.getAttribute('data-pwd-reveal') || t.getAttribute('data-pwd-copy') || t.getAttribute('data-pwd-del')
+  if (!id) return
+  let entry = null
+  try { entry = pwdList().find((e) => e.id === id) } catch { entry = null }
+  if (t.hasAttribute('data-pwd-reveal') && entry) {
+    const row = t.closest('.pwd-row')
+    const passEl = row ? row.querySelector('.pwd-pass') : null
+    if (!passEl) return
+    const shown = passEl.textContent !== '••••••••••'
+    passEl.textContent = shown ? '••••••••••' : entry.password
+    t.textContent = shown ? 'Reveal' : 'Hide'
+  } else if (t.hasAttribute('data-pwd-copy') && entry) {
+    await copyText(entry.password, 'Password copied to clipboard')
+  } else if (t.hasAttribute('data-pwd-del')) {
+    const ok = await confirmAction('Delete credential', 'Remove this entry from the sealed password vault? This cannot be undone.', 'Delete')
+    if (!ok) return
+    await pwdRemoveEntry(id)
+    await addLog('password_deleted', 'Removed a credential from the password vault')
+    renderPwdEntries()
+    toast('Entry deleted from vault')
+  }
+})
+$('pwdSearch').addEventListener('input', () => renderPwdEntries())
+
+function pwdArmLock() {
+  pwdLockAt = Date.now() + PWD_AUTOLOCK_MS
+  if (pwdTimerInt) return
+  pwdTimerInt = setInterval(() => {
+    if (!pwdIsUnlocked()) { pwdDisarmLock(); return }
+    const left = Math.max(0, pwdLockAt - Date.now())
+    const el = $('pwdLockTimer')
+    if (el) el.textContent = String(Math.floor(left / 60000)).padStart(2, '0') + ':' + String(Math.floor((left % 60000) / 1000)).padStart(2, '0')
+    if (left <= 0) pwdDoLock(true)
+  }, 1000)
+}
+function pwdDisarmLock() { if (pwdTimerInt) { clearInterval(pwdTimerInt); pwdTimerInt = null } }
+;['pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, () => { if (pwdIsUnlocked()) pwdLockAt = Date.now() + PWD_AUTOLOCK_MS }, true))
+
+async function pwdDoLock(auto = false) {
+  pwdLock()
+  const s = $('pwdSearch'); if (s) s.value = ''
+  renderPasswords()
+  toast(auto ? 'Password vault auto-locked after 5 minutes idle' : 'Password vault locked')
+  try { await addLog('password_locked', auto ? 'Password vault auto-locked (idle timeout)' : 'Password vault locked by user') } catch { /* ignore */ }
+}
+$('pwdLockBtn').onclick = () => { pwdDoLock(false) }
+
+$('pwdNewPass').addEventListener('input', () => {
+  const v = $('pwdNewPass').value
+  if (!v) { pwdMsg('pwdStrength', ''); return }
+  const s = passwordStrength(v)
+  pwdMsg('pwdStrength', 'Strength: ' + s.label + ' · score ' + s.score + '/5 · entropy ~' + s.entropy + ' bits')
+})
+$('pwdCreateBtn').onclick = async () => {
+  const p1 = $('pwdNewPass').value; const p2 = $('pwdNewPass2').value
+  if (p1.length < 8) { pwdMsg('pwdCreateMsg', '⚠ Passphrase must be at least 8 characters.'); return }
+  if (p1 !== p2) { pwdMsg('pwdCreateMsg', '⚠ Passphrases do not match.'); return }
+  try {
+    $('pwdCreateBtn').disabled = true
+    await pwdCreateVault(p1)
+    $('pwdNewPass').value = ''; $('pwdNewPass2').value = ''
+    await addLog('password_vault_created', 'Password vault created (AES-256-GCM sealed, PBKDF2-SHA256 600k rounds)')
+    toast('Password vault created and unlocked')
+    renderPasswords()
+  } catch (e) { pwdMsg('pwdCreateMsg', '⚠ ' + e.message) }
+  finally { $('pwdCreateBtn').disabled = false }
+}
+
+$('pwdUnlockBtn').onclick = async () => {
+  try {
+    await pwdUnlock($('pwdPass').value)
+    await addLog('password_unlocked', 'Password vault unlocked for this session')
+    toast('Password vault unlocked')
+    renderPasswords()
+  } catch (e) { pwdMsg('pwdLockMsg', '⚠ ' + e.message) }
+  finally { $('pwdPass').value = '' }
+}
+$('pwdPass').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('pwdUnlockBtn').click() })
+
+$('pwdRestoreCloudBtn').onclick = async () => {
+  try {
+    if (!isConfigured()) { pwdMsg('pwdLockMsg', '⚠ Firebase is not configured (see Settings) — no cloud backup exists yet.'); return }
+    pwdMsg('pwdLockMsg', 'Fetching cloud backup…')
+    const blob = await fetchPasswordBlob()
+    if (!blob) { pwdMsg('pwdLockMsg', '⚠ No cloud backup found yet.'); return }
+    if (pwdHasVault()) {
+      const ok = await confirmAction('Restore cloud backup?', 'A local password vault already exists. Restoring replaces the local sealed blob with the cloud copy (you will still need its passphrase to open).', 'Restore')
+      if (!ok) { pwdMsg('pwdLockMsg', ''); return }
+    }
+    pwdImportBackup(JSON.stringify(blob))
+    pwdMsg('pwdLockMsg', '✔ Cloud backup restored — unlock with its passphrase.')
+    await addLog('password_backup_restored', 'Restored password-vault backup from cloud ciphertext')
+    renderPasswords()
+  } catch (e) { pwdMsg('pwdLockMsg', '⚠ ' + e.message) }
+}
+
+$('pwdBackupPicker').addEventListener('change', async () => {
+  const f = $('pwdBackupPicker').files[0]
+  $('pwdBackupPicker').value = ''
+  if (!f) return
+  try {
+    if (pwdHasVault()) {
+      const ok = await confirmAction('Restore backup file?', 'A local password vault already exists. Restoring replaces the local sealed blob with the backup file (you will still need its passphrase to open).', 'Restore')
+      if (!ok) return
+    }
+    pwdImportBackup(await f.text())
+    pwdMsg('pwdLockMsg', '✔ Backup restored — unlock with its passphrase.')
+    await addLog('password_backup_restored', 'Restored password-vault backup from encrypted backup file')
+    renderPasswords()
+  } catch (e) { pwdMsg('pwdLockMsg', '⚠ ' + e.message) }
+})
+
+$('pwdCsvPicker').addEventListener('change', async () => {
+  const f = $('pwdCsvPicker').files[0]
+  $('pwdCsvPicker').value = ''
+  if (!f) return
+  try {
+    const { entries, skipped } = parsePasswordCsv(await f.text())
+    if (!entries.length) { pwdMsg('pwdImportMsg', '⚠ No password rows found in that CSV.'); return }
+    const res = await pwdAddEntries(entries, 'google-import')
+    await addLog('password_import', `Imported Google/Chrome CSV into password vault (+${res.added} new, ${res.updated} updated, ${skipped} skipped)`)
+    pwdMsg('pwdImportMsg', `✔ Imported ${entries.length} rows: ${res.added} new, ${res.updated} updated, ${skipped} skipped — ${res.total} sealed credentials total. Now securely delete the plaintext CSV file.`)
+    toast(`Imported ${res.added} new credential(s) into the vault`)
+    renderPwdEntries()
+  } catch (e) { pwdMsg('pwdImportMsg', '⚠ ' + e.message) }
+})
+
+$('npAddBtn').onclick = async () => {
+  const e = { name: $('npName').value.trim(), url: $('npUrl').value.trim(), username: $('npUser').value.trim(), password: $('npPass').value, note: $('npNote').value.trim() }
+  if (!e.name && !e.url && !e.username && !e.password) { toast('Fill in at least a name/username and password', true); return }
+  try {
+    const res = await pwdAddEntries([e], 'manual')
+    await addLog('password_added', `Added credential "${e.name || e.username || e.url}" to password vault`)
+    ;['npName', 'npUrl', 'npUser', 'npPass', 'npNote'].forEach((id) => { $(id).value = '' })
+    toast(res.updated ? 'Existing entry updated in vault' : 'Entry sealed in vault')
+    renderPwdEntries()
+  } catch (err) { toast('⚠ ' + err.message, true) }
+}
+
+$('pwdBackupBtn').onclick = async () => {
+  try {
+    downloadBytes(new TextEncoder().encode(pwdExportBackup()), 'lockbit-password-vault-backup.json', 'application/json')
+    await addLog('password_backup_exported', 'Downloaded encrypted password-vault backup (ciphertext only)')
+    toast('Encrypted backup downloaded')
+  } catch (e) { toast('⚠ ' + e.message, true) }
+}
+
+$('pwdCsvBtn').onclick = async () => {
+  const ok = await confirmAction('Export plaintext CSV?', 'This downloads ALL passwords in PLAINTEXT — exactly what this vault protects against. Only continue on a trusted device, and delete the file immediately afterwards.', 'Export plaintext')
+  if (!ok) return
+  try {
+    downloadBytes(new TextEncoder().encode(pwdToCsv()), 'lockbit-passwords-plaintext-export.csv', 'text/csv')
+    await addLog('password_exported', 'Exported PLAINTEXT password CSV from password vault')
+    toast('Plaintext CSV exported — keep it safe and delete it after use', true)
+  } catch (e) { toast('⚠ ' + e.message, true) }
+}
+
+$('pwdChangeBtn').onclick = async () => {
+  const p1 = $('pwdChNew').value; const p2 = $('pwdChNew2').value
+  if (p1.length < 8) { pwdMsg('pwdChangeMsg', '⚠ New passphrase must be at least 8 characters.'); return }
+  if (p1 !== p2) { pwdMsg('pwdChangeMsg', '⚠ Passphrases do not match.'); return }
+  try {
+    await pwdChangePassphrase(p1)
+    $('pwdChNew').value = ''; $('pwdChNew2').value = ''
+    pwdMsg('pwdChangeMsg', '✔ Vault re-sealed under the new passphrase (fresh salt).')
+    await addLog('password_passphrase_changed', 'Password vault passphrase changed (re-sealed with fresh salt)')
+    toast('Passphrase changed')
+  } catch (e) { pwdMsg('pwdChangeMsg', '⚠ ' + e.message) }
+}
+
+renderPasswords()

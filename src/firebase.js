@@ -72,3 +72,21 @@ export async function testConnection() {
   })
   return { id: ref.id, projectId: client.cfg.projectId }
 }
+
+/* Password-vault ciphertext sync: document `lockbit_passwords/main` holds the
+   sealed blob only — plaintext passwords never leave the device. */
+export async function pushPasswordBlob(blob) {
+  const client = await getClient()
+  if (!client) return { synced: false, mode: 'local' }
+  const { setDoc, doc } = await import('firebase/firestore')
+  await setDoc(doc(client.db, 'lockbit_passwords', 'main'), { blob, updatedAt: new Date().toISOString() })
+  return { synced: true, mode: 'firebase' }
+}
+
+export async function fetchPasswordBlob() {
+  const client = await getClient()
+  if (!client) return null
+  const { getDoc, doc } = await import('firebase/firestore')
+  const snap = await getDoc(doc(client.db, 'lockbit_passwords', 'main'))
+  return snap.exists() ? snap.data().blob : null
+}

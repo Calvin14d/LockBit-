@@ -16,6 +16,11 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    // Password vault: only the AES-256-GCM sealed blob (ciphertext) syncs here.
+    match /lockbit_passwords/{docId} {
+      allow read, write: if true;
+    }
+
     // Deny everything else by default.
     match /{document=**} {
       allow read, write: if false;
