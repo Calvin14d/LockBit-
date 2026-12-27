@@ -1339,6 +1339,7 @@ renderPasswords()
 let authMode = 'signin'
 let offlineMode = false
 let authResolvedFlag = false
+let signedInUser = null
 
 function authMsg(t) { const el = $('authErr'); if (el) el.textContent = t || '' }
 function setAuthBusy(b) {
@@ -1347,11 +1348,74 @@ function setAuthBusy(b) {
   btn.disabled = b
   btn.textContent = b ? 'Working…' : (authMode === 'signup' ? 'Create account' : 'Sign in')
 }
+/* Separate public/app URLs: / (landing) · /login · /signup · /app (studio).
+   Hash aliases #/, #/login, #/signup, #/app also work. While signed out the
+   app shell is hidden (body.lb-locked) so the dashboard never shows/scrolls
+   behind the landing or login page. */
+const ROUTE_PATHS = { landing: '/', login: '/login', signup: '/signup', app: '/app' }
+function routeFromUrl() {
+  let path = '/'
+  try { path = (window.location.pathname || '/').replace(/\/+$/, '') || '/' } catch { /* ignore */ }
+  const h = (window.location.hash || '').replace(/\/+$/, '')
+  if (path === '/login' || h === '#/login') return 'login'
+  if (path === '/signup' || h === '#/signup') return 'signup'
+  if (path === '/app' || h === '#/app') return 'app'
+  return 'landing'
+}
+function navigateRoute(route, replace) {
+  const url = ROUTE_PATHS[route] || '/'
+  try {
+    if (window.location.pathname + window.location.hash === url) return
+    if (replace) window.history.replaceState({}, '', url)
+    else window.history.pushState({}, '', url)
+  } catch {
+    try { window.location.hash = route === 'app' ? '#page-dashboard' : '#/' + (route === 'landing' ? '' : route) } catch { /* ignore */ }
+  }
+}
+function goAppRoute() {
+  const h = window.location.hash.startsWith('#page-') ? window.location.hash : ''
+  try { window.history.replaceState({}, '', '/app' + h) } catch { /* keep hash routing */ }
+}
+function paintLanding() {
+  const l = $('landingView'); const a = $('authView')
+  if (l) l.style.display = ''
+  if (a) a.style.display = 'none'
+  document.title = 'LockBit — File Encryption Studio'
+}
+function paintAuth(mode) {
+  const l = $('landingView'); const a = $('authView')
+  if (l) l.style.display = 'none'
+  if (a) a.style.display = ''
+  setAuthMode(mode === 'signup' ? 'signup' : 'signin')
+  document.title = mode === 'signup' ? 'Create account — LockBit' : 'Sign in — LockBit'
+  const g = $('authGate'); if (g) g.scrollTop = 0
+}
+function applyPublicRoute() {
+  const r = routeFromUrl()
+  if (r === 'login') paintAuth('signin')
+  else if (r === 'signup') paintAuth('signup')
+  else { paintLanding(); if (r === 'app') navigateRoute('landing', true) }
+}
+function syncRouteToAuth() {
+  const authed = !!signedInUser || offlineMode
+  const r = routeFromUrl()
+  if (!authed) applyPublicRoute()
+  else if (r === 'landing' || r === 'login' || r === 'signup') goAppRoute()
+}
 function renderAuthState(u) {
   const gate = $('authGate')
   const showGate = !u && !offlineMode
   if (gate) gate.style.display = showGate ? 'block' : 'none'
-  if (showGate) showLanding()
+  document.body.classList.toggle('lb-locked', showGate)
+  try {
+    if (u) localStorage.setItem('lb_session_uid', u.uid)
+    else if (!offlineMode) localStorage.removeItem('lb_session_uid')
+  } catch { /* storage unavailable */ }
+  if (showGate) applyPublicRoute()
+  else {
+    const r = routeFromUrl()
+    if (r === 'landing' || r === 'login' || r === 'signup') goAppRoute()
+  }
   const st = $('authStatus'); const dot = $('authDot'); const out = $('signOutBtn')
   const label = offlineMode ? 'Account: offline/local' : !u ? 'Account: —' : u.isAnonymous ? 'Account: anonymous (this device)' : 'Account: ' + (u.email || u.displayName || 'signed in')
   if (st) st.textContent = label
@@ -1377,6 +1441,7 @@ function refreshAllData() {
 }
 async function handleAuthUser(u) {
   offlineMode = false
+  signedInUser = u || null
   vaultLock(); pwdLock()
   const uid = u && u.uid ? u.uid : null
   setScope(uid); pwdSetScope(uid)
@@ -1417,16 +1482,10 @@ function setAuthMode(m) {
   if (st) st.style.display = m === 'signup' ? '' : 'none'
   authMsg('')
 }
-function showLanding() {
-  const l = $('landingView'); const a = $('authView')
-  if (l) l.style.display = ''
-  if (a) a.style.display = 'none'
-}
+function showLanding() { paintLanding(); navigateRoute('landing') }
 function showAuthView(mode) {
-  const l = $('landingView'); const a = $('authView')
-  if (l) l.style.display = 'none'
-  if (a) a.style.display = ''
-  setAuthMode(mode || 'signin')
+  paintAuth(mode)
+  navigateRoute(mode === 'signup' ? 'signup' : 'login')
   const e = $('authEmail'); if (e) e.focus()
 }
 function wireAuth() {
@@ -1441,9 +1500,9 @@ function wireAuth() {
     } catch (err) { authMsg(authErrorMessage(err)) }
     finally { setAuthBusy(false) }
   })
-  $('authModeBtn').onclick = () => setAuthMode(authMode === 'signin' ? 'signup' : 'signin')
-  $('tabSignin').onclick = () => setAuthMode('signin')
-  $('tabSignup').onclick = () => setAuthMode('signup')
+  $('authModeBtn').onclick = () => { const mm = authMode === 'signin' ? 'signup' : 'signin'; paintAuth(mm); navigateRoute(mm) }
+  $('tabSignin').onclick = () => { paintAuth('signin'); navigateRoute('login') }
+  $('tabSignup').onclick = () => { paintAuth('signup'); navigateRoute('signup') }
   $('landSigninBtn').onclick = () => showAuthView('signin')
   $('landCtaSigninBtn').onclick = () => showAuthView('signin')
   $('landStartBtn').onclick = () => showAuthView('signup')
@@ -1483,12 +1542,17 @@ function wireAuth() {
   $('signOutBtn').onclick = async () => {
     try { await signOutUser() } catch (e) { toast('⚠ ' + authErrorMessage(e), true) }
   }
+  window.addEventListener('popstate', syncRouteToAuth)
+  window.addEventListener('hashchange', () => {
+    const h = (window.location.hash || '').replace(/\/+$/, '')
+    if (h === '#/' || h === '#/login' || h === '#/signup' || h === '#/app') syncRouteToAuth()
+  })
   startAuthWatch().catch(() => { /* timeout fallback offers offline mode */ })
   onAuthChange((u) => { authResolvedFlag = true; handleAuthUser(u) })
   setTimeout(() => {
     if (!authResolvedFlag && !offlineMode) {
       const gate = $('authGate'); const off = $('authOfflineBtn')
-      if (gate && off) { gate.style.display = 'block'; off.style.display = '' }
+      if (gate && off) { gate.style.display = 'block'; off.style.display = ''; document.body.classList.add('lb-locked'); applyPublicRoute() }
     }
   }, 5000)
 }
