@@ -54,6 +54,7 @@ export function isConfigured() {
 
 /* ---------------- shared app / db / auth clients ---------------- */
 let appPromise = null
+let authPromise = null
 let authUser = null
 let authResolved = false
 const authCallbacks = new Set()
@@ -61,6 +62,7 @@ let authWatchStarted = false
 
 function resetClient() {
   appPromise = null
+  authPromise = null
 }
 
 async function getApp() {
@@ -90,8 +92,22 @@ async function getDb() {
 async function getAuthClient() {
   const app = await getApp()
   if (!app) return null
-  const { getAuth } = await import('firebase/auth')
-  return getAuth(app)
+  if (!authPromise) {
+    authPromise = (async () => {
+      const { getAuth, setPersistence, browserLocalPersistence } = await import('firebase/auth')
+      const auth = getAuth(app)
+      // Stay signed in across visits (local persistence), so returning
+      // users are auto-logged-in instead of landing back on the login page.
+      try { await setPersistence(auth, browserLocalPersistence) } catch { /* keep default persistence */ }
+      return auth
+    })()
+  }
+  try {
+    return await authPromise
+  } catch (e) {
+    authPromise = null
+    throw e
+  }
 }
 
 /* ---------------- Auth ---------------- */
