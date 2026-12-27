@@ -133,18 +133,45 @@ export async function signUpEmail(email, password) {
   return createUserWithEmailAndPassword(auth, email, password)
 }
 
-export async function signInGoogle() {
+/* Social sign-in: try the popup first; if the browser blocks it
+   (auth/popup-blocked) or cancels the popup request, fall back to a full-page
+   redirect automatically so sign-in still works without touching browser
+   popup settings. Redirect mode resolves null (the page is navigating away)
+   and completes via consumeRedirectResult() + onAuthStateChanged on return.
+   A user who deliberately closes the popup (popup-closed-by-user) is NOT
+   redirected. */
+const POPUP_FALLBACK_CODES = ['auth/popup-blocked', 'auth/cancelled-popup-request']
+async function signInSocial(makeProvider) {
   const auth = await getAuthClient()
   if (!auth) throw new Error('Firebase is not configured')
-  const { GoogleAuthProvider, signInWithPopup } = await import('firebase/auth')
-  return signInWithPopup(auth, new GoogleAuthProvider())
+  const mod = await import('firebase/auth')
+  try {
+    return await mod.signInWithPopup(auth, makeProvider(mod))
+  } catch (e) {
+    if (POPUP_FALLBACK_CODES.includes(e && e.code)) {
+      await mod.signInWithRedirect(auth, makeProvider(mod))
+      return null
+    }
+    throw e
+  }
+}
+
+export async function signInGoogle() {
+  return signInSocial((m) => new m.GoogleAuthProvider())
 }
 
 export async function signInGitHub() {
+  return signInSocial((m) => new m.GitHubAuthProvider())
+}
+
+/* Finish a redirect sign-in after returning from Google/GitHub.
+   Returns the UserCredential (or null when no redirect was pending);
+   onAuthStateChanged also fires with the signed-in user. */
+export async function consumeRedirectResult() {
   const auth = await getAuthClient()
-  if (!auth) throw new Error('Firebase is not configured')
-  const { GitHubAuthProvider, signInWithPopup } = await import('firebase/auth')
-  return signInWithPopup(auth, new GitHubAuthProvider())
+  if (!auth) return null
+  const { getRedirectResult } = await import('firebase/auth')
+  return getRedirectResult(auth)
 }
 
 export async function signInAnon() {
@@ -169,7 +196,7 @@ export function authErrorMessage(e) {
     'auth/email-already-in-use': 'An account with that email already exists — sign in instead.',
     'auth/weak-password': 'Password is too weak — use at least 6 characters.',
     'auth/popup-closed-by-user': 'Sign-in popup was closed.',
-    'auth/popup-blocked': 'Popup blocked by the browser — allow popups for this site and retry.',
+    'auth/popup-blocked': 'Popup blocked by the browser.',
     'auth/cancelled-popup-request': 'Sign-in popup was cancelled.',
     'auth/operation-not-allowed': 'This sign-in method isn’t enabled yet. Enable it in Firebase Console → Authentication → Sign-in method.',
     'auth/unauthorized-domain': 'This domain isn’t authorized for sign-in. Add it in Firebase Console → Authentication → Settings → Authorized domains.',
