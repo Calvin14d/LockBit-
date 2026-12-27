@@ -73,6 +73,30 @@ logs mirror to Firestore collection **`lockbit_logs`**.
 Only log metadata syncs. File contents, raw keys and note ciphertext are
 **never** sent to Firebase by this app.
 
+## In-place mode (no upload, no download)
+
+LockBit never uploads your files — encryption is 100% local in every mode.
+`Encrypt now` above downloads new `.lockbit` containers because that is the
+only write mechanism available to every browser.
+
+Where the **File System Access API** is available (**Chrome/Edge on
+desktop**), LockBit also offers *in-place* buttons:
+
+- **Encrypt files/folder in place** — you pick the exact files/folder and
+  grant read/write permission; LockBit encrypts each file and rewrites it
+  on disk immediately (`report.txt` → `report.txt.lockbit`), removing the
+  plaintext original after a successful write. Nothing is downloaded.
+- **Restore in place** — `.lockbit` containers are decrypted back to the
+  original files on disk, realtime.
+
+In-place mode is destructive by design (it overwrites the originals), so
+LockBit asks for explicit confirmation and you should keep backups + your
+key. Typing an arbitrary path (e.g. `C:\\…`) without the browser picker
+remains impossible for any website — that boundary is what stops malicious
+pages from touching your disk; the picker is your consent gesture. Truly
+path-driven, in-place encryption on any OS/browser would require a native
+desktop build (Electron/Tauri) wrapping this same UI.
+
 ## Security model
 
 - Encryption: WebCrypto AES-GCM (12-byte random IV per file) or AES-CBC +
