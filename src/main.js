@@ -8,9 +8,9 @@ import {
 import {
   addLog, getLogs, clearLogs, onLog, vaultMeta, getVaultEntries, isVaultUnlocked,
   vaultSetup, vaultUnlock, vaultLock, vaultSealKey, vaultRevealKey,
-  vaultKeyForFingerprint, vaultDeleteEntry, wipeAll, setScope, migrateLegacyToScope, setLogs,
+  vaultKeyForFingerprint, vaultDeleteEntry, wipeAll, setScope, migrateLegacyToScope, setLogs, setLogRead, markAllLogsRead,
 } from './store.js'
-import { storedConfig, saveConfig, isConfigured, testConnection, fetchPasswordBlob, fetchUserLogs, startAuthWatch, onAuthChange, signInEmail, signUpEmail, signInGoogle, signInGitHub, signInAnon, signOutUser, authErrorMessage } from './firebase.js'
+import { storedConfig, saveConfig, isConfigured, testConnection, fetchPasswordBlob, fetchUserLogs, startAuthWatch, onAuthChange, signInEmail, signUpEmail, signInGoogle, signInGitHub, signInAnon, signOutUser, authErrorMessage, setLogReadCloud, markAllLogsReadCloud, sendReset } from './firebase.js'
 import { pwdHasVault, pwdIsUnlocked, pwdCreateVault, pwdUnlock, pwdLock, pwdList, pwdAddEntries, pwdRemoveEntry, pwdChangePassphrase, pwdUpdateEntry, pwdExportBackup, pwdImportBackup, pwdToCsv, parsePasswordCsv, pwdSetScope, pwdMigrateLegacy } from './passvault.js'
 import JSZip from 'jszip'
 
@@ -151,8 +151,10 @@ function refreshStats() {
   $('statLogs').textContent = logs.length
   $('statLogMode').textContent = fbBadgeText()
   const b = $('logsBadge')
-  b.style.display = logs.length ? 'inline-block' : 'none'
-  b.textContent = logs.length > 99 ? '99+' : logs.length
+  const unread = logs.filter((l) => !l.read).length
+  b.style.display = unread ? 'inline-block' : 'none'
+  b.textContent = unread > 99 ? '99+' : unread
+  b.title = unread + ' unread audit log(s)'
   refreshChrome()
 }
 function typeChip(type) {
@@ -164,7 +166,7 @@ function typeChip(type) {
 function renderDashLogs() {
   const logs = getLogs().slice(0, 6)
   $('dashLogs').innerHTML = logs.length ? `<table>${logs.map((l) =>
-    `<tr><td class="mono-sm" style="white-space:nowrap">${esc(new Date(l.ts).toLocaleTimeString())}</td><td>${typeChip(l.type)}</td><td>${esc(l.detail)}</td></tr>`).join('')}</table>`
+    `<tr><td class="mono-sm" style="white-space:nowrap">${l.read ? '' : '<span class="log-dot"></span>'}${esc(new Date(l.ts).toLocaleTimeString())}</td><td>${typeChip(l.type)}</td><td>${esc(l.detail)}</td></tr>`).join('')}</table>`
     : '<div class="empty">No operations logged yet. Encrypt something to open the trail.</div>'
 }
 onLog(() => { refreshStats(); renderDashLogs(); if (currentPage === 'logs') renderLogs() })
@@ -832,15 +834,41 @@ function logMatcher(l, filter, q) {
 }
 function renderLogs() {
   const filter = $('logFilter').value, q = $('logSearch').value
-  const logs = getLogs().filter((l) => logMatcher(l, filter, q)).slice(0, 250)
+  const readFilter = $('logReadFilter') ? $('logReadFilter').value : 'all'
+  let logs = getLogs().filter((l) => logMatcher(l, filter, q))
+  if (readFilter === 'unread') logs = logs.filter((l) => !l.read)
+  else if (readFilter === 'read') logs = logs.filter((l) => l.read)
+  const unread = getLogs().filter((l) => !l.read).length
+  const uc = $('logUnreadCount')
+  if (uc) uc.textContent = unread ? (unread + ' unread') : 'all caught up ✔'
+  logs = logs.slice(0, 250)
   $('logsTableWrap').innerHTML = logs.length
-    ? `<div style="overflow-x:auto"><table><tr><th>Timestamp</th><th>Event</th><th>Detail</th><th>Algo</th></tr>${logs.map((l) => `
-      <tr><td class="mono-sm" style="white-space:nowrap">${esc(new Date(l.ts).toLocaleString())}</td><td>${typeChip(l.type)}</td>
+    ? `<div style="overflow-x:auto"><table><tr><th>Timestamp</th><th>Event</th><th>Detail</th><th>Algo</th><th></th></tr>${logs.map((l) => `
+      <tr class="${l.read ? 'log-read' : 'log-unread'}"><td class="mono-sm" style="white-space:nowrap">${l.read ? '' : '<span class="log-dot"></span>'}${esc(new Date(l.ts).toLocaleString())}</td><td>${typeChip(l.type)}</td>
       <td>${esc(l.detail)}${l.file ? `<div class="mono-sm">${esc(l.file)}</div>` : ''}</td>
-      <td>${l.algo ? `<span class="chip cyan">${esc(ALGOS[l.algo]?.name || l.algo)}</span>` : '<span class="mono-sm">—</span>'}</td></tr>`).join('')}</table></div>`
+      <td>${l.algo ? `<span class="chip cyan">${esc(ALGOS[l.algo]?.name || l.algo)}</span>` : '<span class="mono-sm">—</span>'}</td>
+      <td style="white-space:nowrap"><button class="btn sm ${l.read ? '' : 'primary'}" data-logtoggle="${l.id}" title="${l.read ? 'Mark as unread' : 'Mark as read'}">${l.read ? 'Mark unread' : '● Mark read'}</button></td></tr>`).join('')}</table></div>`
     : '<div class="empty">No log entries match. Operations land here automatically.</div>'
 }
 $('logFilter').onchange = renderLogs
+$('logReadFilter').onchange = renderLogs
+$('logMarkAllBtn').onclick = async () => {
+  markAllLogsRead()
+  try { await markAllLogsReadCloud() } catch { /* local state still updated */ }
+  renderLogs(); refreshStats()
+  toast('✔ All audit logs marked as read')
+}
+$('logsTableWrap').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('[data-logtoggle]')
+  if (!b) return
+  const id = b.getAttribute('data-logtoggle')
+  const entry = getLogs().find((l) => l.id === id)
+  if (!entry) return
+  const next = !entry.read
+  setLogRead(id, next)
+  try { await setLogReadCloud(id, next) } catch { /* local state still updated */ }
+  renderLogs(); refreshStats()
+})
 $('logSearch').addEventListener('input', renderLogs)
 $('exportLogsBtn').onclick = () => {
   downloadBytes(new TextEncoder().encode(JSON.stringify(getLogs(), null, 2)), 'lockbit-audit-logs.json', 'application/json')
@@ -1321,7 +1349,9 @@ function setAuthBusy(b) {
 }
 function renderAuthState(u) {
   const gate = $('authGate')
-  if (gate) gate.style.display = (!u && !offlineMode) ? 'flex' : 'none'
+  const showGate = !u && !offlineMode
+  if (gate) gate.style.display = showGate ? 'flex' : 'none'
+  if (showGate) showLanding()
   const st = $('authStatus'); const dot = $('authDot'); const out = $('signOutBtn')
   const label = offlineMode ? 'Account: offline/local' : !u ? 'Account: —' : u.isAnonymous ? 'Account: anonymous (this device)' : 'Account: ' + (u.email || u.displayName || 'signed in')
   if (st) st.textContent = label
@@ -1375,6 +1405,30 @@ async function handleAuthUser(u) {
   }
   refreshAllData()
 }
+function setAuthMode(m) {
+  authMode = m
+  $('authPrimaryBtn').textContent = m === 'signup' ? 'Create account' : 'Sign in'
+  $('authModeBtn').textContent = m === 'signup' ? 'Have an account? Sign in' : 'New here? Create an account'
+  $('authPass').autocomplete = m === 'signup' ? 'new-password' : 'current-password'
+  const ts = $('tabSignin'); const tu = $('tabSignup')
+  if (ts) ts.classList.toggle('active', m === 'signin')
+  if (tu) tu.classList.toggle('active', m === 'signup')
+  const st = $('authStrength')
+  if (st) st.style.display = m === 'signup' ? '' : 'none'
+  authMsg('')
+}
+function showLanding() {
+  const l = $('landingView'); const a = $('authView')
+  if (l) l.style.display = ''
+  if (a) a.style.display = 'none'
+}
+function showAuthView(mode) {
+  const l = $('landingView'); const a = $('authView')
+  if (l) l.style.display = 'none'
+  if (a) a.style.display = ''
+  setAuthMode(mode || 'signin')
+  const e = $('authEmail'); if (e) e.focus()
+}
 function wireAuth() {
   $('authForm').addEventListener('submit', async (e) => {
     e.preventDefault()
@@ -1387,12 +1441,32 @@ function wireAuth() {
     } catch (err) { authMsg(authErrorMessage(err)) }
     finally { setAuthBusy(false) }
   })
-  $('authModeBtn').onclick = () => {
-    authMode = authMode === 'signin' ? 'signup' : 'signin'
-    $('authPrimaryBtn').textContent = authMode === 'signup' ? 'Create account' : 'Sign in'
-    $('authModeBtn').textContent = authMode === 'signup' ? 'Have an account? Sign in' : 'New here? Create an account'
-    $('authPass').autocomplete = authMode === 'signup' ? 'new-password' : 'current-password'
+  $('authModeBtn').onclick = () => setAuthMode(authMode === 'signin' ? 'signup' : 'signin')
+  $('tabSignin').onclick = () => setAuthMode('signin')
+  $('tabSignup').onclick = () => setAuthMode('signup')
+  $('landSigninBtn').onclick = () => showAuthView('signin')
+  $('landCtaSigninBtn').onclick = () => showAuthView('signin')
+  $('landStartBtn').onclick = () => showAuthView('signup')
+  $('landCtaBtn').onclick = () => showAuthView('signup')
+  $('authBackBtn').onclick = () => showLanding()
+  $('authShowPass').onclick = () => {
+    const i = $('authPass')
+    i.type = i.type === 'password' ? 'text' : 'password'
+  }
+  $('authPass').addEventListener('input', () => {
+    const st = $('authStrength')
+    if (!st) return
+    const v = $('authPass').value
+    if (authMode !== 'signup' || !v) { st.textContent = ''; return }
+    const s = passwordStrength(v)
+    st.textContent = 'Strength: ' + s.label + ' · ~' + s.entropy + ' bits'
+  })
+  $('authForgotBtn').onclick = async () => {
+    const email = $('authEmail').value.trim()
+    if (!email) { authMsg('Enter your account email above first, then tap Forgot password.'); return }
     authMsg('')
+    try { await sendReset(email); authMsg('✔ Password reset email sent — check your inbox (and spam folder).') }
+    catch (e) { authMsg(authErrorMessage(e)) }
   }
   const provider = (fn) => async () => { authMsg(''); try { await fn() } catch (e) { authMsg(authErrorMessage(e)) } }
   $('authGoogleBtn').onclick = provider(signInGoogle)

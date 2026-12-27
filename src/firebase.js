@@ -230,6 +230,32 @@ export async function fetchPasswordBlob() {
   return snap.exists() ? snap.data().blob : null
 }
 
+export async function sendReset(email) {
+  const auth = await getAuthClient()
+  if (!auth) throw new Error('Firebase is not configured')
+  const { sendPasswordResetEmail } = await import('firebase/auth')
+  return sendPasswordResetEmail(auth, email)
+}
+
+/* Sync one log's read flag to the owner's cloud copy (matched by entry id). */
+export async function setLogReadCloud(id, read) {
+  const db = await getDb()
+  if (!db || !authUser) return
+  const fs = await import('firebase/firestore')
+  const q = fs.query(fs.collection(db, `users/${authUser.uid}/lockbit_logs`), fs.where('id', '==', id))
+  const snap = await fs.getDocs(q)
+  await Promise.all(snap.docs.map((d) => fs.updateDoc(d.ref, { read: !!read })))
+}
+
+export async function markAllLogsReadCloud() {
+  const db = await getDb()
+  if (!db || !authUser) return
+  const fs = await import('firebase/firestore')
+  const q = fs.query(fs.collection(db, `users/${authUser.uid}/lockbit_logs`), fs.where('read', '==', false))
+  const snap = await fs.getDocs(q)
+  await Promise.all(snap.docs.map((d) => fs.updateDoc(d.ref, { read: true })))
+}
+
 export async function testConnection() {
   const db = await getDb()
   if (!db) throw new Error('No Firebase config saved yet')
