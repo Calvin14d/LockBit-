@@ -122,3 +122,22 @@ src/firebase.js     optional Firestore log sync
 src/style.css       hacker theme
 firestore.rules     suggested Firestore rules for lockbit_logs
 ```
+
+## Password Vault — Google Password Manager import
+
+LockBit imports the CSV exported from Google Password Manager / Chrome and
+seals every credential locally with AES-256-GCM under its own passphrase
+(PBKDF2-SHA256, 600,000 iterations, random per-vault salt).
+
+- **Export from Google:** open `passwords.google.com` (or Chrome → Settings →
+  Autofill → Password Manager → gear icon → *Download file*) → **Export
+  passwords**.
+- **Import:** Password Vault page → *Import Google CSV*. The file is parsed in
+  the browser tab only and upserted by (name, url, username).
+- **Storage:** one sealed blob (`lb_pwdvault_v1`). Plaintext exists only in
+  memory while unlocked; the vault auto-locks after 5 minutes idle.
+- **Backups:** download the encrypted backup JSON, or let the ciphertext blob
+  sync to Firestore `lockbit_passwords/main` when Firebase is configured.
+  Restoring still requires the passphrase — there is no reset, by design.
+- ⚠ Delete the plaintext Google CSV after importing. The vault's own CSV
+  export is plaintext too and is gated behind a confirmation warning.

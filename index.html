@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>LockBit — File Encryption Studio</title>
 <meta name="description" content="LockBit: encrypt files & folders locally in your browser. AES-256-GCM, sealed key vault, audit logs, secure notes." />
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23060606'/%3E%3Ctext x='32' y='44' font-size='34' text-anchor='middle' fill='%23ff2a2a' font-family='monospace' font-weight='bold'%3EL%3C/text%3E%3C/svg%3E" />
+<link rel="icon" type="image/png" href="/favicon.png" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&display=swap" rel="stylesheet" />
 <script type="module" src="/src/main.js"></script>
@@ -17,7 +17,7 @@
 
 <aside class="sidebar">
   <div class="logo">
-    <span class="lock">&#9919;</span>
+    <img class="logo-img" src="/logo.png" alt="LockBit logo" />
     <h1 class="glitch flicker">LOCK<span class="bit">BIT</span></h1>
     <p>File Encryption Studio v1.0</p>
   </div>
@@ -26,6 +26,7 @@
     <a data-nav="encrypt" href="#page-encrypt" onclick="lockbitShowPage('encrypt')"><span class="ic">&#9919;</span> Encrypt</a>
     <a data-nav="decrypt" href="#page-decrypt" onclick="lockbitShowPage('decrypt')"><span class="ic">&#128275;</span> Decrypt</a>
     <a data-nav="vault" href="#page-vault" onclick="lockbitShowPage('vault')"><span class="ic">&#128273;</span> Key Vault <span class="badge" id="vaultBadge" style="display:none">!</span></a>
+    <a data-nav="passwords" href="#page-passwords" onclick="lockbitShowPage('passwords')"><span class="ic">&#128274;</span> Password Vault</a>
     <a data-nav="logs" href="#page-logs" onclick="lockbitShowPage('logs')"><span class="ic">&#9776;</span> Audit Logs <span class="badge" id="logsBadge" style="display:none;background:var(--green-dim)"></span></a>
     <a data-nav="notes" href="#page-notes" onclick="lockbitShowPage('notes')"><span class="ic">&#9998;</span> Secure Notes</a>
     <a data-nav="tools" href="#page-tools" onclick="lockbitShowPage('tools')"><span class="ic">&#9968;</span> Arsenal</a>
@@ -39,7 +40,7 @@
   <section class="page active" id="page-dashboard">
     <h2 class="page-title"><span class="pre">root@lockbit</span>:~/command-center$</h2>
     <p class="subtitle">Encrypt your own files &amp; folders <b style="color:var(--green-soft)">100% locally in this browser</b> — plaintext is never uploaded. Keys can be sealed in the vault, every operation lands in the audit-log database (local, plus optional Firebase sync).</p>
-    <div class="marquee mb"><span>AES-256-GCM &nbsp;·&nbsp; PBKDF2-SHA256 200K ROUNDS &nbsp;·&nbsp; HMAC INTEGRITY &nbsp;·&nbsp; RSA-OAEP ASYMMETRIC LAB &nbsp;·&nbsp; ZERO PLAINTEXT UPLOAD &nbsp;·&nbsp; LOCAL-FIRST VAULT &nbsp;·&nbsp; AUDIT TRAIL ON EVERY OP &nbsp;·&nbsp;</span></div>
+    <div class="marquee mb"><span>AES-256-GCM &nbsp;·&nbsp; PBKDF2-SHA256 200K ROUNDS &nbsp;·&nbsp; HMAC INTEGRITY &nbsp;·&nbsp; RSA-OAEP ASYMMETRIC LAB &nbsp;·&nbsp; ZERO PLAINTEXT UPLOAD &nbsp;·&nbsp; LOCAL-FIRST VAULT &nbsp;·&nbsp; AUDIT TRAIL ON EVERY OP &nbsp;·&nbsp; GOOGLE PASSWORD IMPORT &nbsp;·&nbsp;</span></div>
 
     <div class="grid cols4 mb">
       <div class="card stat"><div class="num" id="statFiles">0</div><div class="lbl">Files Sealed</div><div class="sub">completed encryptions</div></div>
@@ -279,6 +280,100 @@
   </section>
 
   <!-- ============ LOGS ============ -->
+  <!-- ============ PASSWORD VAULT ============ -->
+  <section class="page" id="page-passwords">
+    <h2 class="page-title"><span class="pre">root@lockbit</span>:~/password-vault$</h2>
+    <p class="subtitle">Pull your <b style="color:var(--green-soft)">Google / Chrome passwords</b> into a sealed local vault: <b>AES-256-GCM</b> under a passphrase stretched with <b>PBKDF2-SHA256 · 600,000 rounds</b>. The exported CSV is parsed in this tab only — plaintext is never written to storage, and when Firebase is connected only the ciphertext blob syncs.</p>
+
+    <div class="card" id="pwdNoVault">
+      <h3>// Create password vault</h3>
+      <p class="hint" style="text-align:left;margin:0 0 12px">This passphrase is the ONLY key to your passwords and it is never stored — lose it and the vault cannot be opened. Pick something long and unique.</p>
+      <label class="f" for="pwdNewPass">Vault passphrase</label>
+      <input type="password" id="pwdNewPass" placeholder="New vault passphrase (8+ characters)" autocomplete="new-password" />
+      <div class="hint" id="pwdStrength" style="text-align:left;margin:6px 0 0"></div>
+      <label class="f" for="pwdNewPass2">Confirm passphrase</label>
+      <input type="password" id="pwdNewPass2" placeholder="Repeat passphrase" autocomplete="new-password" />
+      <button class="btn primary mt" id="pwdCreateBtn">&#128274; Create sealed vault</button>
+      <div class="hint" id="pwdCreateMsg" style="text-align:left"></div>
+    </div>
+
+    <div class="card" id="pwdLocked" style="display:none">
+      <h3>// Password vault locked</h3>
+      <label class="f" for="pwdPass">Vault passphrase</label>
+      <input type="password" id="pwdPass" placeholder="Enter your vault passphrase" autocomplete="current-password" />
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+        <button class="btn primary" id="pwdUnlockBtn">&#128275; Unlock vault</button>
+        <button class="btn" id="pwdRestoreCloudBtn">Restore from cloud backup</button>
+        <label class="btn" for="pwdBackupPicker">Restore from backup file</label>
+        <input type="file" id="pwdBackupPicker" accept=".json,application/json" hidden />
+      </div>
+      <div class="hint" id="pwdLockMsg" style="text-align:left"></div>
+      <p class="hint" style="text-align:left">No passphrase reset exists — by design. Restore an encrypted backup on a device where you remember it, or wipe storage in Settings and start over.</p>
+    </div>
+
+    <div id="pwdUnlocked" style="display:none">
+      <div class="card">
+        <h3>// Vault open — <span id="pwdCount">0</span> credentials</h3>
+        <p class="hint" style="text-align:left;margin:0 0 10px">Plaintext exists only in this tab's memory while unlocked. Auto-locks after <b>5 minutes</b> idle — <span id="pwdLockTimer">05:00</span> remaining. <button class="btn sm danger" id="pwdLockBtn" style="margin-left:8px">Lock now</button></p>
+        <input type="search" id="pwdSearch" placeholder="Search name, site or username…" />
+      </div>
+
+      <div class="grid cols2" style="margin-top:16px">
+        <div class="card">
+          <h3>// Import from Google</h3>
+          <p class="hint" style="text-align:left;margin:0 0 12px;line-height:1.7">
+            1. Open <b>passwords.google.com</b> — or Chrome → Settings → Autofill → Password Manager → gear icon → <i>Download file</i><br/>
+            2. Choose <b>Export passwords</b> and save the CSV<br/>
+            3. Import it here — parsed locally, sealed instantly<br/>
+            ⚠ That CSV is <b>plaintext</b>: delete it right after importing.
+          </p>
+          <label class="btn primary" for="pwdCsvPicker">&#10515; Import Google CSV</label>
+          <input type="file" id="pwdCsvPicker" accept=".csv,text/csv" hidden />
+          <div class="hint" id="pwdImportMsg" style="text-align:left"></div>
+        </div>
+        <div class="card">
+          <h3>// Add entry manually</h3>
+          <label class="f" for="npName">Site / app name</label>
+          <input type="text" id="npName" placeholder="e.g. Gmail" />
+          <label class="f" for="npUrl">URL</label>
+          <input type="text" id="npUrl" placeholder="https://accounts.google.com" />
+          <label class="f" for="npUser">Username</label>
+          <input type="text" id="npUser" placeholder="you@gmail.com" autocomplete="off" />
+          <label class="f" for="npPass">Password</label>
+          <input type="password" id="npPass" placeholder="Password" autocomplete="new-password" />
+          <label class="f" for="npNote">Note (optional)</label>
+          <input type="text" id="npNote" placeholder="2FA key, recovery hint…" />
+          <button class="btn primary mt" id="npAddBtn">+ Seal entry</button>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h3>// Sealed credentials</h3>
+        <div id="pwdList"></div>
+      </div>
+
+      <div class="grid cols2" style="margin-top:16px">
+        <div class="card">
+          <h3>// Backup &amp; export</h3>
+          <p class="hint" style="text-align:left">The encrypted backup is the sealed vault file — anyone holding it still needs your passphrase. CSV export is <b>plaintext</b>; handle with care.</p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn" id="pwdBackupBtn">Download encrypted backup</button>
+            <button class="btn danger" id="pwdCsvBtn">Export plaintext CSV</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>// Change vault passphrase</h3>
+          <label class="f" for="pwdChNew">New passphrase</label>
+          <input type="password" id="pwdChNew" placeholder="New passphrase (8+ characters)" autocomplete="new-password" />
+          <label class="f" for="pwdChNew2">Confirm new passphrase</label>
+          <input type="password" id="pwdChNew2" placeholder="Repeat new passphrase" autocomplete="new-password" />
+          <button class="btn mt" id="pwdChangeBtn">Re-seal with new passphrase</button>
+          <div class="hint" id="pwdChangeMsg" style="text-align:left"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="page" id="page-logs">
     <h2 class="page-title"><span class="pre">tail -f</span> /var/log/lockbit.log</h2>
     <p class="subtitle">The audit-log database. Every encrypt / decrypt / vault / notes / tools operation is recorded with timestamp, algorithm and file metadata (never file contents or keys). Stored locally in the browser and — once you connect Firebase in Settings — mirrored to Firestore collection <span class="kbd">lockbit_logs</span>.</p>
@@ -472,7 +567,7 @@ window.lockbitShowPage = function (name) {
 window.addEventListener('hashchange', function () {
   if (window.__lbGuard) { window.__lbGuard = false; return; }
   var hsh = (location.hash || '').replace(/^#/, '').replace(/^page-/, '');
-  var pages = ['dashboard', 'encrypt', 'decrypt', 'vault', 'logs', 'notes', 'tools', 'settings'];
+  var pages = ['dashboard', 'encrypt', 'decrypt', 'vault', 'passwords', 'logs', 'notes', 'tools', 'settings'];
   if (pages.indexOf(hsh) >= 0 && hsh !== window.__lbCurrent) window.lockbitShowPage(hsh);
 });
 window.__LOCKBIT_BOOTED__ = false;

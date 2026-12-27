@@ -103,6 +103,6 @@ export function saveNotes(notes) { set('lb_notes', notes) }
 export const getSettings = () => get('lb_settings', {})
 export function saveSettings(s) { set('lb_settings', s) }
 export function wipeAll() {
-  ['lb_logs', 'lb_vault', 'lb_vault_entries', 'lb_notes', 'lb_settings', 'lb_firebase_config'].forEach((k) => localStorage.removeItem(k))
+  ['lb_logs', 'lb_vault', 'lb_vault_entries', 'lb_notes', 'lb_settings', 'lb_firebase_config', 'lb_pwdvault_v1'].forEach((k) => localStorage.removeItem(k))
   masterKey = null
 }
