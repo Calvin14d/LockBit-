@@ -1340,6 +1340,8 @@ let authMode = 'signin'
 let offlineMode = false
 let authResolvedFlag = false
 let signedInUser = null
+let lastHandledUid = null
+let lastHandledAt = 0
 
 function authMsg(t) { const el = $('authErr'); if (el) el.textContent = t || '' }
 function setAuthBusy(b) {
@@ -1442,6 +1444,22 @@ function refreshAllData() {
   try { renderRsa() } catch { /* ignore */ }
 }
 async function handleAuthUser(u) {
+  const now = Date.now()
+  // Same sign-in reported twice (popup promise + auth-state event, or
+  // redirect result + auth-state event): process the heavy path once.
+  if (u && u.uid === lastHandledUid && now - lastHandledAt < 15000) {
+    signedInUser = u
+    renderAuthState(u)
+    return
+  }
+  // Stale "signed out" emission racing a just-completed popup/redirect
+  // sign-in must not bounce the user back to the login page.
+  if (!u && signedInUser && now - lastHandledAt < 8000) {
+    renderAuthState(signedInUser)
+    return
+  }
+  lastHandledUid = u ? u.uid : null
+  lastHandledAt = now
   offlineMode = false
   signedInUser = u || null
   vaultLock(); pwdLock()
@@ -1535,6 +1553,12 @@ function wireAuth() {
     try {
       const r = await fn()
       if (!r) authMsg('Redirecting to sign in…')
+      else if (r.user) {
+        // Popup sign-in completed: enter the app now instead of only
+        // waiting for the auth-state event (which can race/be missed).
+        authResolvedFlag = true
+        handleAuthUser(r.user).catch(() => { /* auth-state event will also fire */ })
+      }
     } catch (e) { authMsg(authErrorMessage(e)) }
   }
   $('authGoogleBtn').onclick = provider(signInGoogle)
@@ -1548,6 +1572,9 @@ function wireAuth() {
     refreshAllData()
   }
   $('signOutBtn').onclick = async () => {
+    signedInUser = null
+    lastHandledUid = null
+    lastHandledAt = 0
     try { await signOutUser() } catch (e) { toast('⚠ ' + authErrorMessage(e), true) }
   }
   window.addEventListener('popstate', syncRouteToAuth)
@@ -1557,7 +1584,14 @@ function wireAuth() {
   })
   startAuthWatch().catch(() => { /* timeout fallback offers offline mode */ })
   onAuthChange((u) => { authResolvedFlag = true; handleAuthUser(u) })
-  consumeRedirectResult().catch((e) => authMsg(authErrorMessage(e)))
+  consumeRedirectResult()
+    .then((res) => {
+      if (res && res.user) {
+        authResolvedFlag = true
+        handleAuthUser(res.user).catch(() => { /* auth-state event will also fire */ })
+      }
+    })
+    .catch((e) => authMsg(authErrorMessage(e)))
   setTimeout(() => {
     if (!authResolvedFlag && !offlineMode) {
       const gate = $('authGate'); const off = $('authOfflineBtn')
