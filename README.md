@@ -58,8 +58,14 @@ config needed. Optionally add the Firebase env vars below.
 
 ## Connect Firebase (optional log sync)
 
-LockBit works fully offline/local until you connect Firebase. Then audit
-logs mirror to Firestore collection **`lockbit_logs`**.
+This deployment bundles Firebase project **`lockbit-f069d`** as the default
+config (in `src/firebase.js`), so sync targets Firestore collections
+**`lockbit_logs`** (audit metadata) and **`lockbit_passwords`** (sealed
+password-vault blob) out of the box. One step still needs you: **publish
+[`firestore.rules`](firestore.rules)** in your project (step 3 below) so the
+database isn't left on permissive default rules. A config saved under
+**Settings → Firebase** in LockBit, or `VITE_FIREBASE_*` env vars, overrides
+the bundled default.
 
 1. [Firebase Console](https://console.firebase.google.com) → Create project.
 2. Build → **Firestore Database** → Create database.
@@ -70,8 +76,8 @@ logs mirror to Firestore collection **`lockbit_logs`**.
    *Test connection*. (Or set `VITE_FIREBASE_*` env vars — see
    [`.env.example`](.env.example) — e.g. in Vercel Project Settings.)
 
-Only log metadata syncs. File contents, raw keys and note ciphertext are
-**never** sent to Firebase by this app.
+Only log metadata and the sealed password-vault blob sync. File contents,
+raw keys and password plaintext are **never** sent to Firebase by this app.
 
 ## In-place mode (no upload, no download)
 
