@@ -414,6 +414,7 @@
   </section>
 </main>
 
+<div id="errBox" style="display:none"></div>
 <div id="engineBadge">engine: inline …</div>
 <div id="toasts"></div>
 <div class="modal-back" id="modalBack">
@@ -465,6 +466,26 @@ document.addEventListener('change', function (e) {
     if (el) el.textContent = n ? (n + ' file(s) selected — if staging does not appear, hard-refresh (Ctrl+Shift+R)') : '';
   }
 });
+
+window.__lbErr = function (msg) {
+  window.__lbErrShown = true;
+  var badge = document.getElementById('engineBadge');
+  if (badge) { badge.textContent = '⚠ JS: ' + String(msg).slice(0, 110); badge.style.borderColor = '#ff2a2a'; badge.style.color = '#fff'; }
+  var box = document.getElementById('errBox');
+  if (box) { box.style.display = 'block'; box.textContent = '⚠ JavaScript error: ' + String(msg).slice(0, 300); }
+};
+window.addEventListener('error', function (e) { window.__lbErr((e && e.message) || 'script error'); });
+window.addEventListener('unhandledrejection', function (e) { window.__lbErr((e.reason && e.reason.message) || String(e.reason || 'rejected')); });
+document.addEventListener('error', function (e) {
+  var t = e.target;
+  if (t && t.tagName === 'SCRIPT') window.__lbErr('app script failed to load: ' + String(t.src || '').slice(-70));
+}, true);
+setTimeout(function () {
+  if (!window.__LOCKBIT_BOOTED__ && !window.__lbErrShown) {
+    var badge = document.getElementById('engineBadge');
+    if (badge) badge.textContent = 'engine: inline only — app module did not start';
+  }
+}, 6000);
 </script>
 </body>
 </html>

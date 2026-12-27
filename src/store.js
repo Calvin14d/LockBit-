@@ -16,7 +16,7 @@ export async function addLog(type, detail, meta = {}) {
   const logs = getLogs()
   logs.unshift(entry)
   set('lb_logs', logs.slice(0, 800))
-  listeners.forEach((fn) => fn(entry))
+  listeners.forEach((fn) => { try { fn(entry) } catch (e) { console.error('log listener failed', e) } })
   try {
     const r = await pushLog(entry)
     entry._sync = r.synced ? 'firebase' : 'local'
