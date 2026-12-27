@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LockBit — File Encryption Studio</title>
+<meta name="description" content="LockBit: encrypt files & folders locally in your browser. AES-256-GCM, sealed key vault, audit logs, secure notes." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23060606'/%3E%3Ctext x='32' y='44' font-size='34' text-anchor='middle' fill='%2300ff41' font-family='monospace' font-weight='bold'%3EL%3C/text%3E%3C/svg%3E" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&display=swap" rel="stylesheet" />
+<script type="module" src="/src/main.js"></script>
+</head>
+<body>
+<canvas id="matrix"></canvas>
+<div class="scanlines"></div>
+<div class="vignette"></div>
+
+<aside class="sidebar">
+  <div class="logo">
+    <span class="lock">&#9919;</span>
+    <h1 class="glitch flicker">LOCK<span class="bit">BIT</span></h1>
+    <p>File Encryption Studio v1.0</p>
+  </div>
+  <nav class="nav" id="nav">
+    <button data-nav="dashboard" class="active"><span class="ic">&#8982;</span> Command Center</button>
+    <button data-nav="encrypt"><span class="ic">&#9919;</span> Encrypt</button>
+    <button data-nav="decrypt"><span class="ic">&#128275;</span> Decrypt</button>
+    <button data-nav="vault"><span class="ic">&#128273;</span> Key Vault <span class="badge" id="vaultBadge" style="display:none">!</span></button>
+    <button data-nav="logs"><span class="ic">&#9776;</span> Audit Logs <span class="badge" id="logsBadge" style="display:none;background:var(--green-dim)"></span></button>
+    <button data-nav="notes"><span class="ic">&#9998;</span> Secure Notes</button>
+    <button data-nav="tools"><span class="ic">&#9968;</span> Arsenal</button>
+    <button data-nav="settings"><span class="ic">&#9881;</span> Settings</button>
+  </nav>
+  <div class="side-foot">
+    <div><span class="dot" id="cryptoDot"></span><span id="cryptoStatus">WebCrypto: probing…</span></div>
+    <div><span class="dot" id="fbDot"></span><span id="fbStatus">Firebase: local demo</span></div>
+    <div><span class="dot" id="vaultDot" style="background:var(--amber);box-shadow:0 0 8px var(--amber)"></span><span id="vaultStatus">Vault: locked</span></div>
+    <div style="margin-top:8px;color:#3f5a3f">ENCRYPT LOCALLY · OWN FILES ONLY</div>
+  </div>
+</aside>
+
+<main class="main">
+
+  <!-- ============ DASHBOARD ============ -->
+  <section class="page active" id="page-dashboard">
+    <h2 class="page-title"><span class="pre">root@lockbit</span>:~/command-center$</h2>
+    <p class="subtitle">Encrypt your own files &amp; folders <b style="color:var(--green-soft)">100% locally in this browser</b> — plaintext is never uploaded. Keys can be sealed in the vault, every operation lands in the audit-log database (local, plus optional Firebase sync).</p>
+    <div class="marquee mb"><span>AES-256-GCM &nbsp;·&nbsp; PBKDF2-SHA256 200K ROUNDS &nbsp;·&nbsp; HMAC INTEGRITY &nbsp;·&nbsp; RSA-OAEP ASYMMETRIC LAB &nbsp;·&nbsp; ZERO PLAINTEXT UPLOAD &nbsp;·&nbsp; LOCAL-FIRST VAULT &nbsp;·&nbsp; AUDIT TRAIL ON EVERY OP &nbsp;·&nbsp;</span></div>
+
+    <div class="grid cols4 mb">
+      <div class="card stat"><div class="num" id="statFiles">0</div><div class="lbl">Files Sealed</div><div class="sub">completed encryptions</div></div>
+      <div class="card stat"><div class="num" id="statKeys">0</div><div class="lbl">Vault Keys</div><div class="sub">wrapped key entries</div></div>
+      <div class="card stat"><div class="num" id="statNotes">0</div><div class="lbl">Secure Notes</div><div class="sub">encrypted at rest</div></div>
+      <div class="card stat"><div class="num" id="statLogs">0</div><div class="lbl">Audit Log Entries</div><div class="sub" id="statLogMode">local database</div></div>
+    </div>
+
+    <div class="grid cols2">
+      <div class="term">
+        <div class="term-head"><span class="tdot" style="background:#ff2a2a"></span><span class="tdot" style="background:#ffb000"></span><span class="tdot" style="background:#00ff41"></span><span style="margin-left:6px">lockbit@studio — boot sequence</span></div>
+        <div class="term-body" id="bootTerm"></div>
+      </div>
+      <div>
+        <div class="card mb">
+          <h3>// Quick strikes</h3>
+          <div class="row">
+            <button class="btn primary" data-goto="encrypt">&#9919; Encrypt files / folder</button>
+            <button class="btn" data-goto="decrypt">&#128275; Decrypt a .lockbit</button>
+            <button class="btn" data-goto="vault">&#128273; Open vault</button>
+            <button class="btn" data-goto="notes">&#9998; New secure note</button>
+          </div>
+          <p class="hint mt">Tip: drag a whole folder onto the Encrypt page. LockBit walks it recursively, shows every path, then seals each file. Your source files are <b>never touched or deleted</b> — you receive new <span class="kbd">.lockbit</span> containers to download.</p>
+        </div>
+        <div class="card">
+          <h3>// System modules</h3>
+          <table>
+            <tr><td>WebCrypto engine</td><td style="text-align:right"><span class="chip" id="modCrypto">probing…</span></td></tr>
+            <tr><td>Audit-log database</td><td style="text-align:right"><span class="chip cyan" id="modFb">local demo</span></td></tr>
+            <tr><td>Key vault (KEK-wrapped)</td><td style="text-align:right"><span class="chip amber" id="modVault">no vault yet</span></td></tr>
+            <tr><td>Cipher suites</td><td style="text-align:right"><span class="chip">AES-256-GCM</span><span class="chip">AES-128-GCM</span><span class="chip">AES-256-CBC+HMAC</span></td></tr>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="card mt">
+      <h3>// Latest intel — recent audit log</h3>
+      <div id="dashLogs"><div class="empty">No operations logged yet. Encrypt something to open the trail.</div></div>
+    </div>
+  </section>
+
+  <!-- ============ ENCRYPT ============ -->
+  <section class="page" id="page-encrypt">
+    <h2 class="page-title"><span class="pre">./</span>lockbit --encrypt</h2>
+    <p class="subtitle">Point LockBit at files or a folder on <b style="color:var(--green-soft)">this device</b>. Browsers can't silently read a typed path (a good thing!) — so paste the path as a label if you like, then pick the folder with the picker or drag &amp; drop it. Everything is encrypted locally; only <span class="kbd">.lockbit</span> containers are downloaded.</p>
+
+    <div class="card mb">
+      <h3>// 01 · Target — files &amp; folders</h3>
+      <label class="f" for="targetPath">Target path label (optional — for your records)</label>
+      <input type="text" id="targetPath" placeholder="e.g. C:\Users\you\Documents\Private  or  ~/private-media" />
+      <div class="hint mt" id="detectedPath" style="display:none"></div>
+      <div class="dropzone mt" id="dropzone">
+        <div class="dz-ic">&#128193;</div>
+        <p><b style="color:var(--green-soft)">Drop files or a folder here</b> — or click to browse</p>
+        <p>Folders are walked recursively · paths shown below before anything runs</p>
+      </div>
+      <input type="file" id="filePicker" multiple hidden />
+      <input type="file" id="folderPicker" multiple hidden webkitdirectory directory />
+      <div class="row mt">
+        <button class="btn sm" id="browseFiles">&#128196; Select files</button>
+        <button class="btn sm" id="browseFolder">&#128193; Select folder</button>
+        <button class="btn sm danger" id="clearFiles">✕ Clear list</button>
+        <span class="hint" id="encCount" style="margin-left:auto"></span>
+      </div>
+      <div id="encFileList" class="mt"></div>
+    </div>
+
+    <div class="grid cols2">
+      <div class="card">
+        <h3>// 02 · Algorithm</h3>
+        <div id="algoPicker" style="display:flex;flex-direction:column;gap:9px"></div>
+        <label class="f">PBKDF2 iterations (passphrase mode)</label>
+        <select id="encIter">
+          <option value="100000">100,000 — faster</option>
+          <option value="200000" selected>200,000 — balanced</option>
+          <option value="600000">600,000 — fortress (OWASP)</option>
+        </select>
+      </div>
+      <div class="card">
+        <h3>// 03 · Key source</h3>
+        <div class="seg mb" id="keyModeSeg">
+          <button data-mode="passphrase" class="sel">Passphrase (KDF)</button>
+          <button data-mode="generated">Generated key</button>
+        </div>
+        <div id="passFields">
+          <label class="f" for="encPass">Encryption passphrase</label>
+          <input type="password" id="encPass" placeholder="Enter a strong passphrase…" autocomplete="new-password" />
+          <div class="meter"><i id="passMeter"></i></div>
+          <div class="hint" id="passHint">You'll need this exact passphrase to decrypt. Use the Arsenal to forge one.</div>
+          <div class="row mt">
+            <button class="btn sm" id="genPassBtn" type="button">⚄ Forge passphrase</button>
+            <button class="btn sm" id="togglePassVis" type="button">Show / hide</button>
+          </div>
+        </div>
+        <div id="genFields" style="display:none">
+          <p class="hint" style="margin-top:0">LockBit generates a fresh random data key per file. After encryption you get the raw key — download it, copy it, and/or <b style="color:var(--amber)">seal it into the vault</b> (unlock the vault first). Lose the key + no vault copy = unrecoverable. That's cryptography.</p>
+        </div>
+        <label class="check mt"><input type="checkbox" id="optHideNames" /> Hide original filenames inside the container header</label>
+        <label class="check"><input type="checkbox" id="optZip" checked /> Bundle multiple files into one ZIP download</label>
+        <label class="check"><input type="checkbox" id="optSealVault" checked /> Seal generated keys into the vault (needs unlocked vault)</label>
+      </div>
+    </div>
+
+    <div class="card mt">
+      <div class="row between">
+        <h3 style="margin:0">// 04 · Execute</h3>
+        <button class="btn primary" id="encryptBtn">&#9919; Encrypt now</button>
+      </div>
+      <div id="encProgressWrap" style="display:none" class="mt">
+        <div class="progress-wrap"><div class="pbar"><i id="encBar"></i><span class="plabel" id="encBarLabel">0%</span></div></div>
+        <div class="term mt"><div class="term-head"><span class="tdot" style="background:#00ff41"></span> encryption pipeline — live</div>
+        <div class="term-body" id="encTerm" style="min-height:110px"></div></div>
+      </div>
+      <div id="encResults" class="mt"></div>
+    </div>
+  </section>
+
+  <!-- ============ DECRYPT ============ -->
+  <section class="page" id="page-decrypt">
+    <h2 class="page-title"><span class="pre">./</span>lockbit --decrypt</h2>
+    <p class="subtitle">Open a <span class="kbd">.lockbit</span> container made by this studio. Supply the passphrase or raw key it was sealed with — or pick the key from your unlocked vault. Decryption verifies the SHA-256 fingerprint before handing files back.</p>
+    <div class="card mb">
+      <h3>// Container</h3>
+      <div class="dropzone" id="decDropzone">
+        <div class="dz-ic">&#128274;</div>
+        <p><b style="color:var(--green-soft)">Drop .lockbit files here</b> — or click to browse</p>
+        <p id="decFileHint">Nothing selected yet</p>
+      </div>
+      <input type="file" id="decPicker" multiple hidden accept=".lockbit,.lkbt,.bin" />
+      <div id="decInfo" class="mt"></div>
+    </div>
+    <div class="grid cols2">
+      <div class="card">
+        <h3>// Key</h3>
+        <div class="seg mb" id="decKeySeg">
+          <button data-mode="passphrase" class="sel">Passphrase</button>
+          <button data-mode="rawkey">Raw key</button>
+          <button data-mode="vault">From vault</button>
+        </div>
+        <div id="decPassFields">
+          <label class="f" for="decPass">Passphrase</label>
+          <input type="password" id="decPass" placeholder="Passphrase used at encryption time" autocomplete="off" />
+        </div>
+        <div id="decRawFields" style="display:none">
+          <label class="f" for="decRaw">Raw key (base64)</label>
+          <textarea id="decRaw" placeholder="Paste the generated key…"></textarea>
+          <label class="f">…or load a .key.txt keyfile</label>
+          <input type="file" id="decKeyfile" accept=".txt,.key,.json" />
+        </div>
+        <div id="decVaultFields" style="display:none">
+          <label class="f" for="decVaultPick">Vault entry</label>
+          <select id="decVaultPick"><option value="">— unlock the vault &amp; pick a key —</option></select>
+          <div class="hint mt" id="decVaultHint">Vault must be unlocked (Vault page). Entries are KEK-wrapped; the raw key never leaves this browser.</div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>// Execute</h3>
+        <button class="btn primary" id="decryptBtn">&#128275; Decrypt &amp; download</button>
+        <div id="decProgressWrap" style="display:none" class="mt">
+          <div class="progress-wrap"><div class="pbar"><i id="decBar"></i><span class="plabel" id="decBarLabel">0%</span></div></div>
+          <div class="term mt"><div class="term-head"><span class="tdot" style="background:#00e5ff"></span> decryption pipeline — live</div>
+          <div class="term-body" id="decTerm" style="min-height:100px"></div></div>
+        </div>
+        <div id="decResults" class="mt"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ VAULT ============ -->
+  <section class="page" id="page-vault">
+    <h2 class="page-title"><span class="pre">./</span>lockbit --vault</h2>
+    <p class="subtitle">The vault is a <b style="color:var(--green-soft)">VeraCrypt-style encrypted volume for keys</b>. A master passphrase derives a key-encrypting key (PBKDF2-SHA256); every stored file key is AES-256-GCM-wrapped with it. The master key exists only in this tab's memory while unlocked. (In Firebase mode, log metadata syncs — wrapped key blobs stay browser-local by design.)</p>
+    <div id="vaultState"></div>
+    <div class="grid cols2 mt">
+      <div class="card" id="vaultAuthCard">
+        <h3>// Master passphrase</h3>
+        <div id="vaultSetupForm">
+          <p class="hint" style="margin-top:0">No vault detected on this device. Create one — you'll unlock it each session to seal/reveal keys.</p>
+          <label class="f" for="vaultNewPass">New master passphrase</label>
+          <input type="password" id="vaultNewPass" placeholder="Master passphrase (8+ chars)" autocomplete="new-password" />
+          <label class="f" for="vaultNewPass2">Confirm passphrase</label>
+          <input type="password" id="vaultNewPass2" placeholder="Repeat it exactly" autocomplete="new-password" />
+          <div class="meter"><i id="vaultMeter"></i></div>
+          <button class="btn primary mt" id="vaultSetupBtn">&#128272; Create vault</button>
+          <p class="hint mt" style="color:var(--amber)">⚠ There is no password recovery. If you forget the master passphrase, sealed keys are permanently lost — keep an offline backup.</p>
+        </div>
+        <div id="vaultUnlockForm" style="display:none">
+          <div id="vaultLockedBox">
+            <label class="f" for="vaultPass">Master passphrase</label>
+            <input type="password" id="vaultPass" placeholder="Enter master passphrase" autocomplete="off" />
+            <div class="row mt">
+              <button class="btn primary" id="vaultUnlockBtn">&#128275; Unlock vault</button>
+              <button class="btn danger sm" id="vaultDestroyBtn">Destroy vault</button>
+            </div>
+          </div>
+          <div id="vaultOpenBox" style="display:none">
+            <p style="color:var(--green);margin-top:0">▣ VAULT UNLOCKED — sealing &amp; revealing enabled for this tab session.</p>
+            <button class="btn sm" id="vaultLockBtn">&#128274; Lock vault now</button>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>// Vault telemetry</h3>
+        <table>
+          <tr><td>KEK derivation</td><td style="text-align:right"><span class="chip">PBKDF2-SHA256 · 200k</span></td></tr>
+          <tr><td>Key wrapping</td><td style="text-align:right"><span class="chip">AES-256-GCM per entry</span></td></tr>
+          <tr><td>Master key storage</td><td style="text-align:right"><span class="chip cyan">memory only</span></td></tr>
+          <tr><td>Verifier</td><td style="text-align:right"><span class="chip">sealed sentinel string</span></td></tr>
+        </table>
+        <p class="hint mt">Every seal, reveal, unlock (success <i>and</i> failure) is written to the audit log. Destroying the vault deletes all wrapped entries on this device.</p>
+      </div>
+    </div>
+    <div class="card mt">
+      <h3>// Sealed keys</h3>
+      <div id="vaultEntries"><div class="empty">No keys sealed yet. Generate a key during encryption (with vault unlocked) to store one here.</div></div>
+    </div>
+  </section>
+
+  <!-- ============ LOGS ============ -->
+  <section class="page" id="page-logs">
+    <h2 class="page-title"><span class="pre">tail -f</span> /var/log/lockbit.log</h2>
+    <p class="subtitle">The audit-log database. Every encrypt / decrypt / vault / notes / tools operation is recorded with timestamp, algorithm and file metadata (never file contents or keys). Stored locally in the browser and — once you connect Firebase in Settings — mirrored to Firestore collection <span class="kbd">lockbit_logs</span>.</p>
+    <div class="card">
+      <div class="row between mb">
+        <h3 style="margin:0">// Database — <span id="logsMode">local</span></h3>
+        <div class="row">
+          <button class="btn sm" id="exportLogsBtn">⬇ Export JSON</button>
+          <button class="btn sm danger" id="clearLogsBtn">✕ Purge logs</button>
+        </div>
+      </div>
+      <div class="row mb">
+        <input type="search" id="logSearch" placeholder="Search logs… (file, algo, event)" style="flex:1;min-width:200px" />
+        <select id="logFilter" style="width:auto">
+          <option value="">All events</option>
+          <option value="encrypt">Encrypt</option><option value="decrypt">Decrypt</option>
+          <option value="vault">Vault</option><option value="note">Notes</option>
+          <option value="key">Keys</option><option value="error">Errors</option><option value="system">System</option>
+        </select>
+      </div>
+      <div id="logsTableWrap"></div>
+    </div>
+  </section>
+
+  <!-- ============ NOTES ============ -->
+  <section class="page" id="page-notes">
+    <h2 class="page-title"><span class="pre">cat &gt;</span> secure-notes</h2>
+    <p class="subtitle">A private notebook for <b style="color:var(--green-soft)">your own</b> sensitive text — recovery codes, credentials hints, anything. Each note is AES-256-GCM encrypted under its own passphrase (PBKDF2-SHA256). Only ciphertext is stored, here and anywhere it syncs.</p>
+    <div class="grid cols2">
+      <div class="card">
+        <h3>// New encrypted note</h3>
+        <label class="f" for="noteTitle">Title</label>
+        <input type="text" id="noteTitle" placeholder="e.g. USB backup codes — drive 2" />
+        <label class="f" for="notePass">Note passphrase</label>
+        <input type="password" id="notePass" placeholder="Passphrase for this note only" autocomplete="new-password" />
+        <label class="f" for="noteBody">Content</label>
+        <textarea id="noteBody" style="min-height:150px" placeholder="Write the secret text here. It will be encrypted before storage…"></textarea>
+        <button class="btn primary mt" id="noteCreateBtn">&#9998; Seal note</button>
+      </div>
+      <div>
+        <div id="notesList"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ ARSENAL / TOOLS ============ -->
+  <section class="page" id="page-tools">
+    <h2 class="page-title"><span class="pre">./</span>arsenal --list-tools</h2>
+    <p class="subtitle">Field tools modelled on the classic ethical-hacker encryption kit — GnuPG-style asymmetric crypto, VeraCrypt-style sealed volume (the Vault), OpenSSL-style fingerprints, eCryptfs-style folder encryption (the Encrypt page), and TrueCrypt legacy CBC containers — all running locally in your browser.</p>
+
+    <div class="grid cols2">
+      <div class="card">
+        <h3>&#9876; GPG Lab — RSA-OAEP 2048</h3>
+        <p class="hint" style="margin-top:0">Generate a keypair, encrypt text for a public key, decrypt with the private key. Same asymmetric idea as GnuPG, browser-native.</p>
+        <div class="row mb"><button class="btn sm" id="rsaGenBtn">Generate keypair</button></div>
+        <div id="rsaOut"></div>
+        <label class="f" for="rsaPlain">Plaintext (encrypt with public key)</label>
+        <textarea id="rsaPlain" placeholder="Text to encrypt for the public key…"></textarea>
+        <div class="row mt"><button class="btn sm" id="rsaEncBtn">Encrypt →</button><button class="btn sm" id="rsaDecBtn">← Decrypt with private key</button></div>
+        <label class="f" for="rsaCipher">Ciphertext (base64)</label>
+        <textarea id="rsaCipher" placeholder="RSA-OAEP ciphertext appears here…"></textarea>
+      </div>
+
+      <div class="card">
+        <h3>&#9638; OpenSSL Bench — fingerprints</h3>
+        <label class="f" for="hashText">Text or file to fingerprint</label>
+        <textarea id="hashText" placeholder="Type text to hash…"></textarea>
+        <div class="row mt">
+          <button class="btn sm" id="hashTextBtn">SHA-256 / SHA-512</button>
+          <label class="btn sm" for="hashFile" style="cursor:pointer">⬆ Fingerprint a file</label>
+          <input type="file" id="hashFile" hidden />
+        </div>
+        <div id="hashOut" class="mt"></div>
+        <h3 class="mt">// Cipher suites in this build</h3>
+        <table>
+          <tr><td>AES-256-GCM</td><td style="text-align:right"><span class="chip">AEAD · 12B IV</span></td></tr>
+          <tr><td>AES-128-GCM</td><td style="text-align:right"><span class="chip">AEAD · 12B IV</span></td></tr>
+          <tr><td>AES-256-CBC + HMAC-SHA256</td><td style="text-align:right"><span class="chip amber">legacy</span></td></tr>
+          <tr><td>RSA-OAEP-SHA256 2048</td><td style="text-align:right"><span class="chip cyan">asymmetric</span></td></tr>
+          <tr><td>PBKDF2-SHA256 KDF</td><td style="text-align:right"><span class="chip">100k–600k</span></td></tr>
+        </table>
+      </div>
+
+      <div class="card">
+        <h3>&#9876; Password Forge</h3>
+        <label class="f" for="forgeLen">Length: <span id="forgeLenVal">20</span></label>
+        <input type="range" id="forgeLen" min="10" max="48" value="20" style="width:100%;accent-color:var(--green)" />
+        <label class="check"><input type="checkbox" id="forgeSymbols" checked /> Symbols !@#$%^&amp;*</label>
+        <label class="check"><input type="checkbox" id="forgeDigits" checked /> Digits 2-9</label>
+        <div class="row mt"><button class="btn sm" id="forgeBtn">⚄ Generate password</button><button class="btn sm" id="forgeCopyBtn">Copy</button></div>
+        <div class="keybox mt" id="forgeOut" style="border-color:var(--line2);color:var(--green-soft)">— forge output —</div>
+        <label class="f">Diceware passphrase</label>
+        <div class="row"><button class="btn sm" id="diceBtn">⚄ Roll 5 words</button><button class="btn sm" id="diceCopyBtn">Copy</button></div>
+        <div class="keybox mt" id="diceOut" style="border-color:var(--line2);color:var(--cyan)">— passphrase output —</div>
+      </div>
+
+      <div class="card">
+        <h3>&#128193; Volume Ops Desk</h3>
+        <table>
+          <tr><td><b style="color:var(--green-soft)">VeraCrypt-style volume</b><br /><span class="hint">Sealed key volume → the Vault</span></td><td style="text-align:right"><button class="btn sm" data-goto="vault">Open vault</button></td></tr>
+          <tr><td><b style="color:var(--green-soft)">eCryptfs-style folder seal</b><br /><span class="hint">Recursive folder → .lockbit files</span></td><td style="text-align:right"><button class="btn sm" data-goto="encrypt">Encrypt folder</button></td></tr>
+          <tr><td><b style="color:var(--green-soft)">TrueCrypt legacy</b><br /><span class="hint">AES-256-CBC+HMAC containers still decrypt here</span></td><td style="text-align:right"><button class="btn sm" data-goto="decrypt">Open decrypt</button></td></tr>
+          <tr><td><b style="color:var(--green-soft)">GnuPG-style asymmetric</b><br /><span class="hint">RSA-OAEP lab (this page, top-left)</span></td><td style="text-align:right"><span class="chip cyan">↑ above</span></td></tr>
+          <tr><td><b style="color:var(--green-soft)">OpenSSL-style bench</b><br /><span class="hint">SHA fingerprints &amp; cipher list</span></td><td style="text-align:right"><span class="chip cyan">↑ above</span></td></tr>
+        </table>
+        <p class="hint mt">Legacy note: TrueCrypt was discontinued in 2014 — modern tools (VeraCrypt, and this studio) supersede it. CBC containers here keep an HMAC seal so tampering is detected.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ SETTINGS ============ -->
+  <section class="page" id="page-settings">
+    <h2 class="page-title"><span class="pre">./</span>lockbit --configure</h2>
+    <p class="subtitle">Connect Firebase to mirror the audit-log database to Firestore, or keep everything on-device. Keys, notes and file contents are <b style="color:var(--green-soft)">never</b> sent to Firebase by this app — only log metadata (event type, algorithm, file names you choose to log, timestamps).</p>
+    <div class="grid cols2">
+      <div class="card">
+        <h3>// Firebase — Firestore log sync</h3>
+        <div id="fbState" class="mb"></div>
+        <label class="f" for="fbApiKey">API key</label><input type="text" id="fbApiKey" placeholder="AIza…" autocomplete="off" />
+        <label class="f" for="fbAuthDomain">Auth domain</label><input type="text" id="fbAuthDomain" placeholder="project.firebaseapp.com" autocomplete="off" />
+        <label class="f" for="fbProjectId">Project ID</label><input type="text" id="fbProjectId" placeholder="my-lockbit-project" autocomplete="off" />
+        <label class="f" for="fbStorageBucket">Storage bucket</label><input type="text" id="fbStorageBucket" placeholder="project.appspot.com" autocomplete="off" />
+        <label class="f" for="fbSender">Messaging sender ID</label><input type="text" id="fbSender" placeholder="123456789012" autocomplete="off" />
+        <label class="f" for="fbAppId">App ID</label><input type="text" id="fbAppId" placeholder="1:123…:web:abc…" autocomplete="off" />
+        <div class="row mt">
+          <button class="btn primary sm" id="fbSaveBtn">Save config</button>
+          <button class="btn sm" id="fbTestBtn">Test connection</button>
+          <button class="btn sm danger" id="fbClearBtn">Disconnect</button>
+        </div>
+        <p class="hint mt">Setup: Firebase Console → create project → Firestore Database → start in <b>test mode</b> (or apply the <span class="kbd">firestore.rules</span> shipped in this repo) → Project settings → “Add app” (Web) → paste the config here. You can also set <span class="kbd">VITE_FIREBASE_*</span> env vars on Vercel (see <span class="kbd">.env.example</span>).</p>
+      </div>
+      <div>
+        <div class="card mb">
+          <h3>// Deploy LockBit</h3>
+          <p class="hint" style="margin-top:0">This repo is a standard Vite app — deploy on Vercel with <b>zero config</b>: import the GitHub repo, framework preset <span class="kbd">Vite</span>, and you're live. Add the <span class="kbd">VITE_FIREBASE_*</span> environment variables if you want cloud log sync. See the README for the full walkthrough.</p>
+          <div class="row"><span class="chip">Build: npm run build</span><span class="chip">Output: dist/</span><span class="chip cyan">Vercel-ready</span></div>
+        </div>
+        <div class="card" style="border-color:var(--red)">
+          <h3 style="color:var(--red)">// Danger zone</h3>
+          <p class="hint" style="margin-top:0">Wipe <b>all</b> local LockBit data on this device: audit logs, vault + sealed keys, encrypted notes, and saved Firebase config. This cannot be undone. Files you already downloaded (.lockbit / keyfiles) are not affected.</p>
+          <button class="btn danger" id="wipeBtn">☠ Wipe everything</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="toasts"></div>
+<div class="modal-back" id="modalBack">
+  <div class="modal">
+    <h3 id="modalTitle">⚠ CONFIRM</h3>
+    <p id="modalText"></p>
+    <div class="row mt" style="justify-content:flex-end">
+      <button class="btn sm" id="modalCancel">Abort</button>
+      <button class="btn sm danger" id="modalOk">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<footer style="position:relative;z-index:1;margin-left:264px;padding:0 34px 26px" id="foot">
+  <div class="hint">LOCKBIT · local-first encryption studio · encrypt only files you own or are authorised to protect · no plaintext ever leaves your browser</div>
+</footer>
+<style>@media(max-width:900px){#foot{margin-left:0;padding:0 16px 26px}}</style>
+</body>
+</html>
