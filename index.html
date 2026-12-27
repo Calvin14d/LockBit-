@@ -677,6 +677,34 @@ window.addEventListener('hashchange', function () {
   if (pages.indexOf(hsh) >= 0 && hsh !== window.__lbCurrent) window.lockbitShowPage(hsh);
 });
 window.__LOCKBIT_BOOTED__ = false;
+/* Separate public URLs: / landing · /login · /signup · /app studio.
+   Before Firebase resolves, signed-out visitors get the gate immediately and
+   the studio shell is hidden + scroll-locked (no dashboard bleeding through). */
+(function () {
+  try {
+    var hasSession = false;
+    try { hasSession = !!localStorage.getItem('lb_session_uid'); } catch (e) {}
+    if (hasSession) return;
+    var path = (location.pathname || '/').replace(/\/+$/, '') || '/';
+    var h = (location.hash || '').replace(/\/+$/, '');
+    var route = (path === '/login' || h === '#/login') ? 'login'
+      : (path === '/signup' || h === '#/signup') ? 'signup' : 'landing';
+    window.__lbRoute = route;
+    document.body.classList.add('lb-locked');
+    var gate = document.getElementById('authGate');
+    if (gate) gate.style.display = 'block';
+    if (route === 'login' || route === 'signup') {
+      var l = document.getElementById('landingView'); if (l) l.style.display = 'none';
+      var a = document.getElementById('authView'); if (a) a.style.display = '';
+      var ts = document.getElementById('tabSignin'); if (ts) ts.classList.toggle('active', route !== 'signup');
+      var tu = document.getElementById('tabSignup'); if (tu) tu.classList.toggle('active', route === 'signup');
+      var pb = document.getElementById('authPrimaryBtn'); if (pb) pb.textContent = route === 'signup' ? 'Create account' : 'Sign in';
+      var mb = document.getElementById('authModeBtn'); if (mb) mb.textContent = route === 'signup' ? 'Have an account? Sign in' : 'New here? Create an account';
+      var pw = document.getElementById('authPass'); if (pw) pw.autocomplete = route === 'signup' ? 'new-password' : 'current-password';
+      document.title = route === 'signup' ? 'Create account — LockBit' : 'Sign in — LockBit';
+    }
+  } catch (e) {}
+})();
 document.addEventListener('change', function (e) {
   if (window.__LOCKBIT_BOOTED__) return;
   if (e.target && e.target.id === 'filePicker') {
