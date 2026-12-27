@@ -214,8 +214,7 @@ tr:hover td{background:rgba(255,45,45,.03)}
 @media(max-width:700px){.pwd-edit-grid{grid-template-columns:1fr}}
 
 /* auth gate (login page) */
-#authGate{position:fixed;inset:0;z-index:300;display:block;overflow-y:auto;overscroll-behavior:contain;background:linear-gradient(180deg,#0c0303,#0a0202);scrollbar-width:none}
-#authGate::-webkit-scrollbar{display:none}
+#authGate{position:relative;z-index:300;display:block;min-height:100dvh;background:linear-gradient(180deg,#0c0303,#0a0202)}
 .auth-card{width:100%;max-width:400px;max-height:94vh;overflow-y:auto;background:linear-gradient(160deg,var(--panel2),var(--panel));border:1px solid var(--line2);border-radius:14px;padding:28px 26px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.6),0 0 40px rgba(255,42,42,.12)}
 .auth-logo{width:64px;height:64px;border-radius:16px;object-fit:cover;border:1px solid rgba(255,120,120,.5);box-shadow:0 0 22px rgba(255,42,42,.5)}
 .auth-title{margin:10px 0 0;font-size:26px;letter-spacing:5px;color:#ffe9e9;text-shadow:0 0 16px rgba(255,45,45,.55)}
@@ -275,18 +274,19 @@ tr.log-read td{opacity:.6}
 
 /* Public routes (/, /login, /signup): app shell fully hidden, body scroll locked —
    nothing from the studio can show or scroll behind the landing/login page. */
-body.lb-locked{overflow:hidden;scrollbar-width:none;-ms-overflow-style:none}
+body.lb-locked{overflow-y:auto;overflow-x:hidden}
 body.lb-locked .sidebar,body.lb-locked .main,body.lb-locked #foot{display:none!important}
-/* No visible scrollbar anywhere on /, /login, /signup — viewport, gate
-   scroller, login card inner scroll and landing terminal all stay scrollable
-   (wheel/touch/trackpad) with the bar hidden in every browser. */
-html.lb-locked{overflow:hidden;scrollbar-width:none;-ms-overflow-style:none}
-html.lb-locked::-webkit-scrollbar,body.lb-locked::-webkit-scrollbar{display:none}
-html:has(body.lb-locked){scrollbar-width:none;-ms-overflow-style:none}
-html:has(body.lb-locked)::-webkit-scrollbar{display:none}
-body.lb-locked #authGate{scrollbar-width:none;-ms-overflow-style:none}
-body.lb-locked #authGate::-webkit-scrollbar{display:none!important;width:0;height:0}
-body.lb-locked .auth-card{scrollbar-width:none;-ms-overflow-style:none}
-body.lb-locked .auth-card::-webkit-scrollbar{display:none;width:0;height:0}
+/* Public pages (/, /login, /signup) scroll with the DOCUMENT like a normal
+   website — wheel, touchpad, touch and keyboard all work, and the slim
+   scrollbar stays visible so it can also be dragged. No nested scrollers:
+   the login card grows with the page instead of trapping the scroll. */
+body.lb-locked #authView{min-height:100dvh}
+body.lb-locked .auth-card{max-height:none;overflow:visible}
+
+html.lb-locked,html:has(body.lb-locked){scrollbar-width:thin;scrollbar-color:#a11b1b #0a0505}
+html.lb-locked::-webkit-scrollbar,html:has(body.lb-locked)::-webkit-scrollbar{width:9px}
+html.lb-locked::-webkit-scrollbar-track,html:has(body.lb-locked)::-webkit-scrollbar-track{background:#0a0505}
+html.lb-locked::-webkit-scrollbar-thumb,html:has(body.lb-locked)::-webkit-scrollbar-thumb{background:#7a1515;border-radius:5px}
+html.lb-locked::-webkit-scrollbar-thumb:hover,html:has(body.lb-locked)::-webkit-scrollbar-thumb:hover{background:var(--green-dim)}
 body.lb-locked .term-body{scrollbar-width:none}
 body.lb-locked .term-body::-webkit-scrollbar{display:none;width:0;height:0}

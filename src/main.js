@@ -1381,6 +1381,7 @@ function paintLanding() {
   if (l) l.style.display = ''
   if (a) a.style.display = 'none'
   document.title = 'LockBit — File Encryption Studio'
+  try { window.scrollTo(0, 0) } catch { /* ignore */ }
 }
 function paintAuth(mode) {
   const l = $('landingView'); const a = $('authView')
@@ -1388,7 +1389,7 @@ function paintAuth(mode) {
   if (a) a.style.display = ''
   setAuthMode(mode === 'signup' ? 'signup' : 'signin')
   document.title = mode === 'signup' ? 'Create account — LockBit' : 'Sign in — LockBit'
-  const g = $('authGate'); if (g) g.scrollTop = 0
+  try { window.scrollTo(0, 0) } catch { /* ignore */ }
 }
 function applyPublicRoute() {
   const r = routeFromUrl()
