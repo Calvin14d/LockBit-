@@ -31,13 +31,6 @@
     <a data-nav="tools" href="#page-tools" onclick="lockbitShowPage('tools')"><span class="ic">&#9968;</span> Arsenal</a>
     <a data-nav="settings" href="#page-settings" onclick="lockbitShowPage('settings')"><span class="ic">&#9881;</span> Settings</a>
   </nav>
-  <div class="side-foot">
-    <div><span class="dot" id="cryptoDot"></span><span id="cryptoStatus">WebCrypto: probing…</span></div>
-    <div><span class="dot" id="fbDot"></span><span id="fbStatus">Firebase: local demo</span></div>
-    <div><span class="dot" id="vaultDot" style="background:var(--amber);box-shadow:0 0 8px var(--amber)"></span><span id="vaultStatus">Vault: locked</span></div>
-    <div><span class="dot" id="jsDot"></span><span id="jsStatus">UI engine: inline fallback</span></div>
-    <div style="margin-top:8px;color:#6b4a4a">ENCRYPT LOCALLY · OWN FILES ONLY</div>
-  </div>
 </aside>
 
 <main class="main">
@@ -448,6 +441,12 @@
 </div>
 
 <footer style="position:relative;z-index:1;margin:0 auto;max-width:1280px;padding:0 34px 30px;text-align:center" id="foot">
+  <div class="footer-status" aria-label="System status">
+    <div><span class="dot" id="cryptoDot"></span><span id="cryptoStatus">WebCrypto: probing…</span></div>
+    <div><span class="dot" id="fbDot"></span><span id="fbStatus">Firebase: local demo</span></div>
+    <div><span class="dot" id="vaultDot" style="background:var(--amber);box-shadow:0 0 8px var(--amber)"></span><span id="vaultStatus">Vault: locked</span></div>
+    <div><span class="dot" id="jsDot"></span><span id="jsStatus">UI engine: inline fallback</span></div>
+  </div>
   <div class="hint">LOCKBIT · local-first encryption studio · encrypt only files you own or are authorised to protect · no plaintext ever leaves your browser</div>
 </footer>
 <style>@media(max-width:900px){#foot{padding:0 16px 30px}}</style>
