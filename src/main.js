@@ -1350,7 +1350,7 @@ function setAuthBusy(b) {
 function renderAuthState(u) {
   const gate = $('authGate')
   const showGate = !u && !offlineMode
-  if (gate) gate.style.display = showGate ? 'flex' : 'none'
+  if (gate) gate.style.display = showGate ? 'block' : 'none'
   if (showGate) showLanding()
   const st = $('authStatus'); const dot = $('authDot'); const out = $('signOutBtn')
   const label = offlineMode ? 'Account: offline/local' : !u ? 'Account: —' : u.isAnonymous ? 'Account: anonymous (this device)' : 'Account: ' + (u.email || u.displayName || 'signed in')
@@ -1448,6 +1448,7 @@ function wireAuth() {
   $('landCtaSigninBtn').onclick = () => showAuthView('signin')
   $('landStartBtn').onclick = () => showAuthView('signup')
   $('landCtaBtn').onclick = () => showAuthView('signup')
+  $('landFootBtn').onclick = () => showAuthView('signup')
   $('authBackBtn').onclick = () => showLanding()
   $('authShowPass').onclick = () => {
     const i = $('authPass')
@@ -1487,7 +1488,7 @@ function wireAuth() {
   setTimeout(() => {
     if (!authResolvedFlag && !offlineMode) {
       const gate = $('authGate'); const off = $('authOfflineBtn')
-      if (gate && off) { gate.style.display = 'flex'; off.style.display = '' }
+      if (gate && off) { gate.style.display = 'block'; off.style.display = '' }
     }
   }, 5000)
 }
