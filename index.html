@@ -344,6 +344,44 @@
       </div>
 
       <div class="card" style="margin-top:16px">
+        <h3>// Password generator — forge &amp; seal</h3>
+        <p class="hint" style="text-align:left;margin:0 0 10px">Generate a fresh password and store it in the vault together with all its details — the same record shape as your Google CSV (<span class="kbd">name, url, username, password, note</span>).</p>
+        <div class="grid cols2">
+          <div>
+            <label class="f" for="pgName">Site / app name</label>
+            <input type="text" id="pgName" placeholder="e.g. Gmail, Chase Bank" />
+            <label class="f" for="pgUrl">URL</label>
+            <input type="text" id="pgUrl" placeholder="https://…" />
+          </div>
+          <div>
+            <label class="f" for="pgUser">Username</label>
+            <input type="text" id="pgUser" placeholder="you@example.com" autocomplete="off" />
+            <label class="f" for="pgNote">Note (optional)</label>
+            <input type="text" id="pgNote" placeholder="Recovery hint, 2FA…" />
+          </div>
+        </div>
+        <label class="f" for="pgLen">Length</label>
+        <select id="pgLen">
+          <option value="12">12</option>
+          <option value="16">16</option>
+          <option value="20" selected>20</option>
+          <option value="24">24</option>
+          <option value="32">32</option>
+          <option value="48">48</option>
+        </select>
+        <label class="check"><input type="checkbox" id="pgDigits" checked /> Digits</label>
+        <label class="check"><input type="checkbox" id="pgSymbols" checked /> Symbols !@#$%^&amp;*</label>
+        <label class="f" for="pgOut">Generated password</label>
+        <input type="text" id="pgOut" readonly placeholder="Click generate…" autocomplete="off" />
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+          <button class="btn" id="pgGenBtn">⚄ Generate</button>
+          <button class="btn primary" id="pgStoreBtn">⚄ Generate &amp; store in vault</button>
+          <button class="btn" id="pgCopyBtn">Copy</button>
+        </div>
+        <div class="hint" id="pgMsg" style="text-align:left"></div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
         <h3>// Sealed credentials</h3>
         <div id="pwdList"></div>
       </div>
@@ -351,10 +389,10 @@
       <div class="grid cols2" style="margin-top:16px">
         <div class="card">
           <h3>// Backup &amp; export</h3>
-          <p class="hint" style="text-align:left">The encrypted backup is the sealed vault file — anyone holding it still needs your passphrase. CSV export is <b>plaintext</b>; handle with care.</p>
+          <p class="hint" style="text-align:left">The encrypted backup is the sealed vault file — anyone holding it still needs your passphrase. CSV export is <b>plaintext</b> and uses Google's exact column order (<span class="kbd">name,url,username,password,note</span>) — handle with care.</p>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <button class="btn" id="pwdBackupBtn">Download encrypted backup</button>
-            <button class="btn danger" id="pwdCsvBtn">Export plaintext CSV</button>
+            <button class="btn danger" id="pwdCsvBtn">Export CSV (Google format)</button>
           </div>
         </div>
         <div class="card">
@@ -438,10 +476,10 @@
         <input type="range" id="forgeLen" min="10" max="48" value="20" style="width:100%;accent-color:var(--green)" />
         <label class="check"><input type="checkbox" id="forgeSymbols" checked /> Symbols !@#$%^&amp;*</label>
         <label class="check"><input type="checkbox" id="forgeDigits" checked /> Digits 2-9</label>
-        <div class="row mt"><button class="btn sm" id="forgeBtn">⚄ Generate password</button><button class="btn sm" id="forgeCopyBtn">Copy</button></div>
+        <div class="row mt"><button class="btn sm" id="forgeBtn">⚄ Generate password</button><button class="btn sm" id="forgeCopyBtn">Copy</button><button class="btn sm" id="forgeStoreBtn">Store in Password Vault</button></div>
         <div class="keybox mt" id="forgeOut" style="border-color:var(--line2);color:var(--green-soft)">— forge output —</div>
         <label class="f">Diceware passphrase</label>
-        <div class="row"><button class="btn sm" id="diceBtn">⚄ Roll 5 words</button><button class="btn sm" id="diceCopyBtn">Copy</button></div>
+        <div class="row"><button class="btn sm" id="diceBtn">⚄ Roll 5 words</button><button class="btn sm" id="diceCopyBtn">Copy</button><button class="btn sm" id="diceStoreBtn">Store in Password Vault</button></div>
         <div class="keybox mt" id="diceOut" style="border-color:var(--line2);color:var(--cyan)">— passphrase output —</div>
       </div>
 
