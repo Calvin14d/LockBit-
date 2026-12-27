@@ -1462,10 +1462,12 @@ async function handleAuthUser(u) {
   lastHandledAt = now
   offlineMode = false
   signedInUser = u || null
+  // Open/close the gate FIRST — vault locking, scoping and cloud sync below
+  // must never be able to strand a signed-in user on the login page.
+  renderAuthState(u)
   vaultLock(); pwdLock()
   const uid = u && u.uid ? u.uid : null
   setScope(uid); pwdSetScope(uid)
-  renderAuthState(u)
   if (u) {
     const moved = migrateLegacyToScope() + (pwdMigrateLegacy() ? 1 : 0)
     if (moved) { try { await addLog('account_migrated', 'Migrated this browser’s existing LockBit data into your account') } catch { /* ignore */ } }
@@ -1586,9 +1588,16 @@ function wireAuth() {
   onAuthChange((u) => { authResolvedFlag = true; handleAuthUser(u) })
   consumeRedirectResult()
     .then((res) => {
+      let wasRedirect = false
+      try {
+        wasRedirect = !!sessionStorage.getItem('lb_social_redirect')
+        sessionStorage.removeItem('lb_social_redirect')
+      } catch { /* ignore */ }
       if (res && res.user) {
         authResolvedFlag = true
         handleAuthUser(res.user).catch(() => { /* auth-state event will also fire */ })
+      } else if (wasRedirect && !signedInUser) {
+        authMsg('Sign-in went to the provider but no account came back — please try again. If it keeps happening, open this site directly in Chrome/Safari (not inside another app’s in-built browser).')
       }
     })
     .catch((e) => authMsg(authErrorMessage(e)))
