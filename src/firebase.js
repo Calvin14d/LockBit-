@@ -149,35 +149,32 @@ export async function signUpEmail(email, password) {
   return createUserWithEmailAndPassword(auth, email, password)
 }
 
-/* Social sign-in: try the popup first; if the browser blocks it
-   (auth/popup-blocked) or cancels the popup request, fall back to a full-page
-   redirect automatically so sign-in still works without touching browser
-   popup settings. Redirect mode resolves null (the page is navigating away)
-   and completes via consumeRedirectResult() + onAuthStateChanged on return.
-   A user who deliberately closes the popup (popup-closed-by-user) is NOT
-   redirected. */
-const POPUP_FALLBACK_CODES = ['auth/popup-blocked', 'auth/cancelled-popup-request']
-async function signInSocial(makeProvider) {
+/* Social sign-in uses the full-page REDIRECT flow (no popup).
+   Popup sign-in leaves the opener dependent on a cross-window handshake
+   (postMessage + storage access to the auth handler); browsers that block
+   popups or partition storage let you pick your account in the popup but
+   never deliver the result back, stranding users on the login page.
+   Redirect mode is deterministic: navigate to the provider, return to this
+   page, then consumeRedirectResult() + onAuthStateChanged complete sign-in.
+   Resolves null (the page is navigating away). A sessionStorage flag marks
+   the attempt so the return page can tell the user if no account came back. */
+async function signInSocial(makeProvider, providerName) {
   const auth = await getAuthClient()
   if (!auth) throw new Error('Firebase is not configured')
   const mod = await import('firebase/auth')
   try {
-    return await mod.signInWithPopup(auth, makeProvider(mod))
-  } catch (e) {
-    if (POPUP_FALLBACK_CODES.includes(e && e.code)) {
-      await mod.signInWithRedirect(auth, makeProvider(mod))
-      return null
-    }
-    throw e
-  }
+    sessionStorage.setItem('lb_social_redirect', JSON.stringify({ provider: providerName, at: Date.now() }))
+  } catch { /* private mode: sign-in still proceeds */ }
+  await mod.signInWithRedirect(auth, makeProvider(mod))
+  return null
 }
 
 export async function signInGoogle() {
-  return signInSocial((m) => new m.GoogleAuthProvider())
+  return signInSocial((m) => new m.GoogleAuthProvider(), 'Google')
 }
 
 export async function signInGitHub() {
-  return signInSocial((m) => new m.GitHubAuthProvider())
+  return signInSocial((m) => new m.GitHubAuthProvider(), 'GitHub')
 }
 
 /* Finish a redirect sign-in after returning from Google/GitHub.
