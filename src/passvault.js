@@ -9,7 +9,22 @@
 import { deriveMasterKey, sealWithMaster, unsealWithMaster, randomBytes, b64encode, b64decode, uid } from './crypto.js'
 import { pushPasswordBlob } from './firebase.js'
 
-const LS_KEY = 'lb_pwdvault_v1'
+let pwdScope = ''
+const lsKey = () => pwdScope + 'lb_pwdvault_v1'
+/* Per-account storage scope (set by the auth layer on sign-in/out). */
+export function pwdSetScope(uid) {
+  pwdScope = uid ? 'u_' + uid + ':' : ''
+  pwdLock()
+}
+/* Move a legacy unscoped vault blob into the current account scope. */
+export function pwdMigrateLegacy() {
+  if (!pwdScope) return false
+  const legacy = localStorage.getItem('lb_pwdvault_v1')
+  if (legacy == null) return false
+  if (localStorage.getItem(lsKey()) == null) localStorage.setItem(lsKey(), legacy)
+  localStorage.removeItem('lb_pwdvault_v1')
+  return true
+}
 const ITER = 600000
 
 let memKey = null
@@ -22,11 +37,11 @@ const td = new TextDecoder()
 
 function readBlob() {
   try {
-    const r = localStorage.getItem(LS_KEY)
+    const r = localStorage.getItem(lsKey())
     return r ? JSON.parse(r) : null
   } catch { return null }
 }
-function writeBlob(b) { localStorage.setItem(LS_KEY, JSON.stringify(b)) }
+function writeBlob(b) { localStorage.setItem(lsKey(), JSON.stringify(b)) }
 
 export const pwdHasVault = () => !!readBlob()
 export const pwdIsUnlocked = () => !!memKey

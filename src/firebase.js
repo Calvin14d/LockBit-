@@ -1,10 +1,16 @@
-/* Optional Firebase sync for the audit-log database.
+/* Firebase: per-account sync (Auth) + Firestore data.
    Config sources (first hit wins):
    1) Settings page (stored in localStorage: lb_firebase_config)
    2) .env  VITE_FIREBASE_* variables (see .env.example)
-   3) Bundled default project (below) — used when 1+2 are empty.
+   3) Bundled default project (below).
    (Firebase web config values are public identifiers; Firestore security
-   rules — see firestore.rules — are what actually protect the data.) */
+   rules — see firestore.rules — are what actually protect the data.)
+
+   Data layout (per account, owner-only via rules):
+   - Audit logs:        users/{uid}/lockbit_logs/{autoId}
+   - Password vault:    users/{uid}/lockbit_passwords/main  (sealed blob only)
+   With no signed-in user (offline/local mode) writes fall back to the legacy
+   root collections. Plaintext passwords/keys/files never leave the device. */
 
 const LS_KEY = 'lb_firebase_config'
 
@@ -46,62 +52,193 @@ export function isConfigured() {
   return !!storedConfig()
 }
 
-let clientPromise = null
-function resetClient() { clientPromise = null }
+/* ---------------- shared app / db / auth clients ---------------- */
+let appPromise = null
+let authUser = null
+let authResolved = false
+const authCallbacks = new Set()
+let authWatchStarted = false
 
-async function getClient() {
+function resetClient() {
+  appPromise = null
+}
+
+async function getApp() {
   const cfg = storedConfig()
   if (!cfg) return null
-  if (!clientPromise) {
-    clientPromise = (async () => {
+  if (!appPromise) {
+    appPromise = (async () => {
       const { initializeApp } = await import('firebase/app')
-      const { getFirestore } = await import('firebase/firestore')
-      const app = initializeApp(cfg)
-      return { db: getFirestore(app), cfg }
+      return initializeApp(cfg)
     })()
   }
   try {
-    return await clientPromise
+    return await appPromise
   } catch (e) {
-    clientPromise = null
+    appPromise = null
     throw e
   }
 }
 
-/* Push one audit-log entry to Firestore `lockbit_logs`. Never throws to the UI. */
-export async function pushLog(entry) {
-  const client = await getClient()
-  if (!client) return { synced: false, mode: 'local' }
-  const { addDoc, collection } = await import('firebase/firestore')
-  await addDoc(collection(client.db, 'lockbit_logs'), { ...entry, syncedAt: new Date().toISOString() })
-  return { synced: true, mode: 'firebase', projectId: client.cfg.projectId }
+async function getDb() {
+  const app = await getApp()
+  if (!app) return null
+  const { getFirestore } = await import('firebase/firestore')
+  return getFirestore(app)
 }
 
-export async function testConnection() {
-  const client = await getClient()
-  if (!client) throw new Error('No Firebase config saved yet')
-  const { addDoc, collection } = await import('firebase/firestore')
-  const ref = await addDoc(collection(client.db, 'lockbit_logs'), {
-    type: 'connection_test', detail: 'LockBit manual connection test from Settings',
-    ts: new Date().toISOString(),
+async function getAuthClient() {
+  const app = await getApp()
+  if (!app) return null
+  const { getAuth } = await import('firebase/auth')
+  return getAuth(app)
+}
+
+/* ---------------- Auth ---------------- */
+export function currentUser() { return authUser }
+export function authIsResolved() { return authResolved }
+
+export function onAuthChange(cb) {
+  authCallbacks.add(cb)
+  if (authResolved) {
+    try { cb(authUser) } catch { /* ignore */ }
+  }
+  return () => authCallbacks.delete(cb)
+}
+
+export async function startAuthWatch() {
+  if (authWatchStarted) return
+  authWatchStarted = true
+  const auth = await getAuthClient()
+  if (!auth) return
+  const { onAuthStateChanged } = await import('firebase/auth')
+  onAuthStateChanged(auth, (u) => {
+    authUser = u
+    authResolved = true
+    authCallbacks.forEach((cb) => { try { cb(u) } catch { /* ignore */ } })
   })
-  return { id: ref.id, projectId: client.cfg.projectId }
 }
 
-/* Password-vault ciphertext sync: document `lockbit_passwords/main` holds the
-   sealed blob only — plaintext passwords never leave the device. */
+export async function signInEmail(email, password) {
+  const auth = await getAuthClient()
+  if (!auth) throw new Error('Firebase is not configured')
+  const { signInWithEmailAndPassword } = await import('firebase/auth')
+  return signInWithEmailAndPassword(auth, email, password)
+}
+
+export async function signUpEmail(email, password) {
+  const auth = await getAuthClient()
+  if (!auth) throw new Error('Firebase is not configured')
+  const { createUserWithEmailAndPassword } = await import('firebase/auth')
+  return createUserWithEmailAndPassword(auth, email, password)
+}
+
+export async function signInGoogle() {
+  const auth = await getAuthClient()
+  if (!auth) throw new Error('Firebase is not configured')
+  const { GoogleAuthProvider, signInWithPopup } = await import('firebase/auth')
+  return signInWithPopup(auth, new GoogleAuthProvider())
+}
+
+export async function signInGitHub() {
+  const auth = await getAuthClient()
+  if (!auth) throw new Error('Firebase is not configured')
+  const { GitHubAuthProvider, signInWithPopup } = await import('firebase/auth')
+  return signInWithPopup(auth, new GitHubAuthProvider())
+}
+
+export async function signInAnon() {
+  const auth = await getAuthClient()
+  if (!auth) throw new Error('Firebase is not configured')
+  const { signInAnonymously } = await import('firebase/auth')
+  return signInAnonymously(auth)
+}
+
+export async function signOutUser() {
+  const auth = await getAuthClient()
+  if (auth) await auth.signOut()
+}
+
+export function authErrorMessage(e) {
+  const code = (e && e.code) || ''
+  const map = {
+    'auth/invalid-email': 'That email address doesn’t look valid.',
+    'auth/user-not-found': 'No account with that email yet — create one below.',
+    'auth/wrong-password': 'Wrong password — try again.',
+    'auth/invalid-credential': 'Wrong email or password.',
+    'auth/email-already-in-use': 'An account with that email already exists — sign in instead.',
+    'auth/weak-password': 'Password is too weak — use at least 6 characters.',
+    'auth/popup-closed-by-user': 'Sign-in popup was closed.',
+    'auth/popup-blocked': 'Popup blocked by the browser — allow popups for this site and retry.',
+    'auth/cancelled-popup-request': 'Sign-in popup was cancelled.',
+    'auth/operation-not-allowed': 'This sign-in method isn’t enabled yet. Enable it in Firebase Console → Authentication → Sign-in method.',
+    'auth/unauthorized-domain': 'This domain isn’t authorized for sign-in. Add it in Firebase Console → Authentication → Settings → Authorized domains.',
+    'auth/account-exists-with-different-credential': 'An account already exists with that email via another provider — sign in with that provider first.',
+    'auth/network-request-failed': 'Network error — check your connection and retry.',
+    'auth/too-many-requests': 'Too many attempts — wait a bit and try again.',
+  }
+  return map[code] || (e && e.message) || 'Sign-in failed.'
+}
+
+/* ---------------- Firestore data (per-account) ---------------- */
+
+/* Push one audit-log entry. Signed-in → users/{uid}/lockbit_logs;
+   otherwise the legacy root collection. Never throws to the UI. */
+export async function pushLog(entry) {
+  const db = await getDb()
+  if (!db) return { synced: false, mode: 'local' }
+  const { addDoc, collection } = await import('firebase/firestore')
+  const uid = authUser ? authUser.uid : null
+  const path = uid ? `users/${uid}/lockbit_logs` : 'lockbit_logs'
+  await addDoc(collection(db, path), { ...entry, uid, syncedAt: new Date().toISOString() })
+  return { synced: true, mode: 'firebase', projectId: storedConfig()?.projectId }
+}
+
+/* Pull the signed-in user's cloud audit logs (latest first). */
+export async function fetchUserLogs(limit = 800) {
+  const db = await getDb()
+  if (!db || !authUser) return []
+  const fs = await import('firebase/firestore')
+  const q = fs.query(
+    fs.collection(db, `users/${authUser.uid}/lockbit_logs`),
+    fs.orderBy('ts', 'desc'),
+    fs.limit(limit),
+  )
+  const snap = await fs.getDocs(q)
+  return snap.docs.map((d) => d.data())
+}
+
+/* Password-vault ciphertext sync: document `users/{uid}/lockbit_passwords/main`
+   holds the sealed blob only — plaintext passwords never leave the device. */
+function pwdBlobPath() {
+  return authUser ? `users/${authUser.uid}/lockbit_passwords/main` : 'lockbit_passwords/main'
+}
+
 export async function pushPasswordBlob(blob) {
-  const client = await getClient()
-  if (!client) return { synced: false, mode: 'local' }
+  const db = await getDb()
+  if (!db) return { synced: false, mode: 'local' }
   const { setDoc, doc } = await import('firebase/firestore')
-  await setDoc(doc(client.db, 'lockbit_passwords', 'main'), { blob, updatedAt: new Date().toISOString() })
+  await setDoc(doc(db, pwdBlobPath()), { blob, updatedAt: new Date().toISOString() })
   return { synced: true, mode: 'firebase' }
 }
 
 export async function fetchPasswordBlob() {
-  const client = await getClient()
-  if (!client) return null
+  const db = await getDb()
+  if (!db) return null
   const { getDoc, doc } = await import('firebase/firestore')
-  const snap = await getDoc(doc(client.db, 'lockbit_passwords', 'main'))
+  const snap = await getDoc(doc(db, pwdBlobPath()))
   return snap.exists() ? snap.data().blob : null
+}
+
+export async function testConnection() {
+  const db = await getDb()
+  if (!db) throw new Error('No Firebase config saved yet')
+  const { addDoc, collection } = await import('firebase/firestore')
+  const uid = authUser ? authUser.uid : null
+  const path = uid ? `users/${uid}/lockbit_logs` : 'lockbit_logs'
+  const ref = await addDoc(collection(db, path), {
+    type: 'connection_test', detail: 'LockBit manual connection test from Settings',
+    ts: new Date().toISOString(), uid,
+  })
+  return { id: ref.id, projectId: storedConfig()?.projectId }
 }
