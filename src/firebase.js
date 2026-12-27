@@ -188,6 +188,12 @@ export async function signOutUser() {
 
 export function authErrorMessage(e) {
   const code = (e && e.code) || ''
+  if (code === 'auth/unauthorized-domain') {
+    let host = ''
+    try { host = window.location.hostname || '' } catch { /* non-browser */ }
+    return 'Domain not authorized yet: ' + (host || 'this site') +
+      ' — add it in Firebase Console → Authentication → Settings → Authorized domains (type it exactly, no https://).'
+  }
   const map = {
     'auth/invalid-email': 'That email address doesn’t look valid.',
     'auth/user-not-found': 'No account with that email yet — create one below.',
