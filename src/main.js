@@ -79,24 +79,28 @@ function showPage(name) {
   document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.id === 'page-' + name))
   document.querySelectorAll('#nav [data-nav]').forEach((b) => b.classList.toggle('active', b.dataset.nav === name))
   window.scrollTo({ top: 0, behavior: 'smooth' })
-  if (name === 'logs') renderLogs()
-  if (name === 'vault') renderVault()
-  if (name === 'passwords') renderPasswords()
-  if (name === 'decrypt') fillDecryptVault()
-  if (name === 'settings') renderFbSettings()
-  if (name === 'dashboard') { refreshStats(); renderDashLogs() }
+  try {
+    if (name === 'logs') renderLogs()
+    if (name === 'vault') renderVault()
+    if (name === 'passwords') renderPasswords()
+    if (name === 'decrypt') fillDecryptVault()
+    if (name === 'settings') renderFbSettings()
+    if (name === 'dashboard') { refreshStats(); renderDashLogs() }
+  } catch (e) { console.error('page render failed:', name, e) }
 }
 /* Navigation clicks are handled instantly by the inline lockbitShowPage()
    in index.html (works even if this module is slow/failed). The module
    listens for its 'lockbit-page' event to run per-page rendering. */
 const PAGE_NAMES = ['dashboard', 'encrypt', 'decrypt', 'vault', 'passwords', 'logs', 'tools', 'settings']
 function renderPageExtras(name) {
-  if (name === 'logs') renderLogs()
-  if (name === 'vault') renderVault()
-  if (name === 'passwords') renderPasswords()
-  if (name === 'decrypt') fillDecryptVault()
-  if (name === 'settings') renderFbSettings()
-  if (name === 'dashboard') { refreshStats(); renderDashLogs() }
+  try {
+    if (name === 'logs') renderLogs()
+    if (name === 'vault') renderVault()
+    if (name === 'passwords') renderPasswords()
+    if (name === 'decrypt') fillDecryptVault()
+    if (name === 'settings') renderFbSettings()
+    if (name === 'dashboard') { refreshStats(); renderDashLogs() }
+  } catch (e) { console.error('tab render failed:', name, e) }
 }
 document.addEventListener('lockbit-page', (e) => { currentPage = e.detail; renderPageExtras(e.detail) })
 window.addEventListener('hashchange', () => {
@@ -163,10 +167,11 @@ function refreshStats() {
   refreshChrome()
 }
 function typeChip(type) {
-  const c = type.startsWith('error') || type.includes('failed') ? 'red'
-    : type.startsWith('encrypt') ? '' : type.startsWith('decrypt') ? 'cyan'
-    : type.startsWith('vault') || type.startsWith('key') ? 'amber' : ''
-  return `<span class="chip ${c}">${esc(type)}</span>`
+  const t = String(type || 'unknown')
+  const c = t.startsWith('error') || t.includes('failed') ? 'red'
+    : t.startsWith('encrypt') ? '' : t.startsWith('decrypt') ? 'cyan'
+    : t.startsWith('vault') || t.startsWith('key') ? 'amber' : ''
+  return `<span class="chip ${c}">${esc(t)}</span>`
 }
 function renderDashLogs() {
   const logs = getLogs().slice(0, 6)
@@ -827,13 +832,14 @@ $('vaultDestroyBtn').onclick = async () => {
 /* ================= LOGS ================= */
 function logMatcher(l, filter, q) {
   let ok = true
-  if (filter === 'encrypt') ok = l.type.startsWith('encrypt')
-  else if (filter === 'decrypt') ok = l.type.startsWith('decrypt')
-  else if (filter === 'vault') ok = l.type.startsWith('vault') || l.type.startsWith('key')
-  else if (filter === 'note') ok = l.type.startsWith('note')
-  else if (filter === 'key') ok = l.type.startsWith('key')
-  else if (filter === 'error') ok = l.type.startsWith('error') || l.type.includes('failed')
-  else if (filter === 'system') ok = l.type === 'system' || l.type.startsWith('connection')
+  const t = String((l && l.type) || '')
+  if (filter === 'encrypt') ok = t.startsWith('encrypt')
+  else if (filter === 'decrypt') ok = t.startsWith('decrypt')
+  else if (filter === 'vault') ok = t.startsWith('vault') || t.startsWith('key')
+  else if (filter === 'note') ok = t.startsWith('note')
+  else if (filter === 'key') ok = t.startsWith('key')
+  else if (filter === 'error') ok = t.startsWith('error') || t.includes('failed')
+  else if (filter === 'system') ok = t === 'system' || t.startsWith('connection')
   if (q) ok = ok && JSON.stringify(l).toLowerCase().includes(q.toLowerCase())
   return ok
 }
