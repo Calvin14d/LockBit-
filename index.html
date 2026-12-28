@@ -729,14 +729,25 @@ try {
     if (__pages.indexOf(__s) >= 0 && __s !== window.__lbCurrent) window.lockbitShowPage(__s);
   });
 } catch (e) {}
-window.__lbErr = function (msg) {
+window.__lbErr = function (msg, loc) {
   window.__lbErrShown = true;
   var badge = document.getElementById('engineBadge');
   if (badge) { badge.textContent = '⚠ JS: ' + String(msg).slice(0, 110); badge.style.borderColor = '#ff2a2a'; badge.style.color = '#fff'; }
   var box = document.getElementById('errBox');
-  if (box) { box.style.display = 'block'; box.textContent = '⚠ JavaScript error: ' + String(msg).slice(0, 300); }
+  if (box) {
+    box.style.display = 'block';
+    box.textContent = '⚠ JavaScript error: ' + String(msg).slice(0, 300) + (loc ? ' (' + loc + ')' : '');
+    var x = document.createElement('button');
+    x.type = 'button'; x.textContent = '✕ Dismiss';
+    x.style.cssText = 'margin-left:12px;background:none;border:1px solid #ff5a5a;color:#fff;border-radius:4px;cursor:pointer;font-family:inherit;font-size:11px;padding:2px 8px';
+    x.onclick = function () { box.style.display = 'none'; };
+    box.appendChild(x);
+  }
 };
-window.addEventListener('error', function (e) { window.__lbErr((e && e.message) || 'script error'); });
+window.addEventListener('error', function (e) {
+  var loc = e && e.filename ? String(e.filename).split('/').pop() + ':' + (e.lineno || '?') : '';
+  window.__lbErr((e && e.message) || 'script error', loc);
+});
 window.addEventListener('unhandledrejection', function (e) { window.__lbErr((e.reason && e.reason.message) || String(e.reason || 'rejected')); });
 document.addEventListener('error', function (e) {
   var t = e.target;
