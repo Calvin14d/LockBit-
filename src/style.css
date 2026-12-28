@@ -46,7 +46,6 @@ body{overflow-x:hidden}
 /* Zero-JS routing: anchors + :target (works even if all scripts are blocked) */
 .page:target{display:block;animation:pageIn .35s cubic-bezier(.2,.9,.3,1)}
 body:has(.page:target) .page.active:not(:target){display:none}
-body:not(:has(.page:target)) #page-dashboard{display:block}
 @keyframes pageIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 h2.page-title{font-size:26px;letter-spacing:3px;margin:0 0 6px;color:#ffe9e9;text-shadow:0 0 14px rgba(255,45,45,.35)}
 h2.page-title .pre{color:var(--green)}
@@ -290,3 +289,25 @@ html.lb-locked::-webkit-scrollbar-thumb,html:has(body.lb-locked)::-webkit-scroll
 html.lb-locked::-webkit-scrollbar-thumb:hover,html:has(body.lb-locked)::-webkit-scrollbar-thumb:hover{background:var(--green-dim)}
 body.lb-locked .term-body{scrollbar-width:none}
 body.lb-locked .term-body::-webkit-scrollbar{display:none;width:0;height:0}
+
+/* ---------- mobile responsiveness (phones / small tablets) ---------- */
+@media(max-width:700px){
+  table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  thead,tbody,tr{width:max-content;min-width:100%}
+  input,select,textarea{font-size:16px} /* stops iOS focus-zoom */
+  .auth-card{padding:22px 16px}
+  .land-ctas .btn{flex:1 1 100%;justify-content:center}
+  .land-navbtns .btn{padding:8px 12px;font-size:11px}
+  .authprov{font-size:13px}
+  #engineBadge{max-width:calc(100vw - 24px);font-size:10px}
+}
+@media(max-width:400px){
+  .sidebar{gap:6px;padding:8px}
+  .logo h1{font-size:13px;letter-spacing:1px}
+  .logo-img{width:32px;height:32px}
+  .nav [data-nav]{padding:5px 6px;font-size:9px}
+  .nav [data-nav] .ic{width:26px;height:26px;flex-basis:26px;font-size:12px}
+  .main{padding:90px 10px 20px}
+  h2.page-title{font-size:18px}
+  .btn{padding:9px 12px;font-size:12px}
+}

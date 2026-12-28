@@ -70,7 +70,12 @@ function setBar(barId, labelId, pct) {
 let currentPage = 'dashboard'
 function showPage(name) {
   currentPage = name
-  try { if (location.hash !== '#page-' + name) { window.__lbGuard = true; location.hash = '#page-' + name } } catch (e) { /* SSR/no-window */ }
+  try {
+    const url = name === 'dashboard' ? '/app' : '/app/' + name
+    if (location.pathname + location.hash !== url) { window.__lbGuard = true; window.history.pushState({}, '', url) }
+  } catch {
+    try { if (location.hash !== '#page-' + name) { window.__lbGuard = true; location.hash = '#page-' + name } } catch { /* SSR/no-window */ }
+  }
   document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.id === 'page-' + name))
   document.querySelectorAll('#nav [data-nav]').forEach((b) => b.classList.toggle('active', b.dataset.nav === name))
   window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -1029,8 +1034,9 @@ async function probeCrypto() {
     ['root@lockbit:~# awaiting orders, operator_ █', 't-green', 18],
   ])
   refreshStats(); renderDashLogs()
-  const h0 = location.hash.slice(1).replace(/^page-/, '')
-  if (PAGE_NAMES.includes(h0) && h0 !== 'dashboard') showPage(h0)
+  const h0 = pageFromUrl()
+  if (h0 && h0 !== 'dashboard') showPage(h0)
+  else if (h0 === 'dashboard' && location.hash.startsWith('#page-')) goAppRoute()
 })().catch((e) => { console.error(e); if (window.__lbErr) window.__lbErr(e.message) })
 
 /* ---------------- password vault (Google import) ---------------- */
@@ -1355,13 +1361,24 @@ function setAuthBusy(b) {
    app shell is hidden (body.lb-locked) so the dashboard never shows/scrolls
    behind the landing or login page. */
 const ROUTE_PATHS = { landing: '/', login: '/login', signup: '/signup', app: '/app' }
+function pageFromUrl() {
+  try {
+    const p = (window.location.pathname || '').replace(/\/+$/, '')
+    if (p === '/app') return 'dashboard'
+    const m = p.match(/^\/app\/([a-z]+)$/)
+    if (m && PAGE_NAMES.includes(m[1])) return m[1]
+  } catch { /* ignore */ }
+  const h = (window.location.hash || '').slice(1).replace(/^page-/, '')
+  return PAGE_NAMES.includes(h) ? h : null
+}
+function appPathFor(page) { return page && page !== 'dashboard' ? '/app/' + page : '/app' }
 function routeFromUrl() {
   let path = '/'
   try { path = (window.location.pathname || '/').replace(/\/+$/, '') || '/' } catch { /* ignore */ }
   const h = (window.location.hash || '').replace(/\/+$/, '')
   if (path === '/login' || h === '#/login') return 'login'
   if (path === '/signup' || h === '#/signup') return 'signup'
-  if (path === '/app' || h === '#/app') return 'app'
+  if (path === '/app' || path.indexOf('/app/') === 0 || h === '#/app') return 'app'
   return 'landing'
 }
 function navigateRoute(route, replace) {
@@ -1375,8 +1392,7 @@ function navigateRoute(route, replace) {
   }
 }
 function goAppRoute() {
-  const h = window.location.hash.startsWith('#page-') ? window.location.hash : ''
-  try { window.history.replaceState({}, '', '/app' + h) } catch { /* keep hash routing */ }
+  try { window.history.replaceState({}, '', appPathFor(pageFromUrl())) } catch { /* keep current URL */ }
 }
 function paintLanding() {
   const l = $('landingView'); const a = $('authView')
@@ -1403,6 +1419,13 @@ function syncRouteToAuth() {
   const authed = !!signedInUser || offlineMode
   const r = routeFromUrl()
   if (!authed) applyPublicRoute()
+  else if (r === 'app') {
+    const pg = pageFromUrl()
+    if (pg && pg !== currentPage) {
+      if (window.lockbitShowPage) window.lockbitShowPage(pg)
+      else showPage(pg)
+    } else if (pg === 'dashboard' && window.location.hash.startsWith('#page-')) goAppRoute()
+  }
   else if (r === 'landing' || r === 'login' || r === 'signup') goAppRoute()
 }
 function renderAuthState(u) {
