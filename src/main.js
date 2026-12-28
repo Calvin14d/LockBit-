@@ -91,7 +91,7 @@ function showPage(name) {
 /* Navigation clicks are handled instantly by the inline lockbitShowPage()
    in index.html (works even if this module is slow/failed). The module
    listens for its 'lockbit-page' event to run per-page rendering. */
-const PAGE_NAMES = ['dashboard', 'encrypt', 'decrypt', 'vault', 'passwords', 'logs', 'tools', 'settings']
+const PAGE_NAMES = ['dashboard', 'encrypt', 'decrypt', 'vault', 'passwords', 'logs', 'tools']
 function renderPageExtras(name) {
   try {
     if (name === 'logs') renderLogs()
