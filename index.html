@@ -21,14 +21,14 @@
     <h1 class="glitch flicker">LOCK<span class="bit">BIT</span></h1>
   </div>
   <nav class="nav" id="nav">
-    <a data-nav="dashboard" href="#page-dashboard" onclick="lockbitShowPage('dashboard')" class="active"><span class="ic">&#8982;</span> Command Center</a>
-    <a data-nav="encrypt" href="#page-encrypt" onclick="lockbitShowPage('encrypt')"><span class="ic">&#9919;</span> Encrypt</a>
-    <a data-nav="decrypt" href="#page-decrypt" onclick="lockbitShowPage('decrypt')"><span class="ic">&#128275;</span> Decrypt</a>
-    <a data-nav="vault" href="#page-vault" onclick="lockbitShowPage('vault')"><span class="ic">&#128273;</span> Key Vault <span class="badge" id="vaultBadge" style="display:none">!</span></a>
-    <a data-nav="passwords" href="#page-passwords" onclick="lockbitShowPage('passwords')"><span class="ic">&#128274;</span> Password Vault</a>
-    <a data-nav="logs" href="#page-logs" onclick="lockbitShowPage('logs')"><span class="ic">&#9776;</span> Audit Logs <span class="badge" id="logsBadge" style="display:none;background:var(--green-dim)"></span></a>
-    <a data-nav="tools" href="#page-tools" onclick="lockbitShowPage('tools')"><span class="ic">&#9968;</span> Arsenal</a>
-    <a data-nav="settings" href="#page-settings" onclick="lockbitShowPage('settings')"><span class="ic">&#9881;</span> Settings</a>
+    <a data-nav="dashboard" href="/app" onclick="lockbitShowPage(\'dashboard\');return false" class="active"><span class="ic">&#8982;</span> Command Center</a>
+    <a data-nav="encrypt" href="/app/encrypt" onclick="lockbitShowPage(\'encrypt\');return false"><span class="ic">&#9919;</span> Encrypt</a>
+    <a data-nav="decrypt" href="/app/decrypt" onclick="lockbitShowPage(\'decrypt\');return false"><span class="ic">&#128275;</span> Decrypt</a>
+    <a data-nav="vault" href="/app/vault" onclick="lockbitShowPage(\'vault\');return false"><span class="ic">&#128273;</span> Key Vault <span class="badge" id="vaultBadge" style="display:none">!</span></a>
+    <a data-nav="passwords" href="/app/passwords" onclick="lockbitShowPage(\'passwords\');return false"><span class="ic">&#128274;</span> Password Vault</a>
+    <a data-nav="logs" href="/app/logs" onclick="lockbitShowPage(\'logs\');return false"><span class="ic">&#9776;</span> Audit Logs <span class="badge" id="logsBadge" style="display:none;background:var(--green-dim)"></span></a>
+    <a data-nav="tools" href="/app/tools" onclick="lockbitShowPage(\'tools\');return false"><span class="ic">&#9968;</span> Arsenal</a>
+    <a data-nav="settings" href="/app/settings" onclick="lockbitShowPage(\'settings\');return false"><span class="ic">&#9881;</span> Settings</a>
   </nav>
 </aside>
 
@@ -55,9 +55,9 @@
         <div class="card mb">
           <h3>// Quick strikes</h3>
           <div class="row">
-            <a class="btn primary" data-goto="encrypt" href="#page-encrypt" onclick="lockbitShowPage('encrypt')">&#9919; Encrypt files / folder</a>
-            <a class="btn" data-goto="decrypt" href="#page-decrypt" onclick="lockbitShowPage('decrypt')">&#128275; Decrypt a .lockbit</a>
-            <a class="btn" data-goto="vault" href="#page-vault" onclick="lockbitShowPage('vault')">&#128273; Open vault</a>
+            <a class="btn primary" data-goto="encrypt" href="/app/encrypt" onclick="lockbitShowPage(\'encrypt\');return false">&#9919; Encrypt files / folder</a>
+            <a class="btn" data-goto="decrypt" href="/app/decrypt" onclick="lockbitShowPage(\'decrypt\');return false">&#128275; Decrypt a .lockbit</a>
+            <a class="btn" data-goto="vault" href="/app/vault" onclick="lockbitShowPage(\'vault\');return false">&#128273; Open vault</a>
           </div>
           <p class="hint mt">Tip: drag a whole folder onto the Encrypt page. LockBit walks it recursively, shows every path, then seals each file. Your source files are <b>never touched or deleted</b> — you receive new <span class="kbd">.lockbit</span> containers to download.</p>
         </div>
@@ -493,9 +493,9 @@
       <div class="card">
         <h3>&#128193; Volume Ops Desk</h3>
         <table>
-          <tr><td><b style="color:var(--green-soft)">VeraCrypt-style volume</b><br /><span class="hint">Sealed key volume → the Vault</span></td><td style="text-align:right"><a class="btn sm" data-goto="vault" href="#page-vault" onclick="lockbitShowPage('vault')">Open vault</a></td></tr>
-          <tr><td><b style="color:var(--green-soft)">eCryptfs-style folder seal</b><br /><span class="hint">Recursive folder → .lockbit files</span></td><td style="text-align:right"><a class="btn sm" data-goto="encrypt" href="#page-encrypt" onclick="lockbitShowPage('encrypt')">Encrypt folder</a></td></tr>
-          <tr><td><b style="color:var(--green-soft)">TrueCrypt legacy</b><br /><span class="hint">AES-256-CBC+HMAC containers still decrypt here</span></td><td style="text-align:right"><a class="btn sm" data-goto="decrypt" href="#page-decrypt" onclick="lockbitShowPage('decrypt')">Open decrypt</a></td></tr>
+          <tr><td><b style="color:var(--green-soft)">VeraCrypt-style volume</b><br /><span class="hint">Sealed key volume → the Vault</span></td><td style="text-align:right"><a class="btn sm" data-goto="vault" href="/app/vault" onclick="lockbitShowPage(\'vault\');return false">Open vault</a></td></tr>
+          <tr><td><b style="color:var(--green-soft)">eCryptfs-style folder seal</b><br /><span class="hint">Recursive folder → .lockbit files</span></td><td style="text-align:right"><a class="btn sm" data-goto="encrypt" href="/app/encrypt" onclick="lockbitShowPage(\'encrypt\');return false">Encrypt folder</a></td></tr>
+          <tr><td><b style="color:var(--green-soft)">TrueCrypt legacy</b><br /><span class="hint">AES-256-CBC+HMAC containers still decrypt here</span></td><td style="text-align:right"><a class="btn sm" data-goto="decrypt" href="/app/decrypt" onclick="lockbitShowPage(\'decrypt\');return false">Open decrypt</a></td></tr>
           <tr><td><b style="color:var(--green-soft)">GnuPG-style asymmetric</b><br /><span class="hint">RSA-OAEP lab (this page, top-left)</span></td><td style="text-align:right"><span class="chip cyan">↑ above</span></td></tr>
           <tr><td><b style="color:var(--green-soft)">OpenSSL-style bench</b><br /><span class="hint">SHA fingerprints &amp; cipher list</span></td><td style="text-align:right"><span class="chip cyan">↑ above</span></td></tr>
         </table>
@@ -662,9 +662,11 @@ window.lockbitShowPage = function (name) {
   document.querySelectorAll('.page').forEach(function (p) { p.classList.toggle('active', p.id === 'page-' + name); });
   document.querySelectorAll('#nav [data-nav]').forEach(function (b) { b.classList.toggle('active', b.dataset.nav === name); });
   try {
-    var target = '#page-' + name;
-    if (location.hash !== target) { window.__lbGuard = true; location.hash = target; }
-  } catch (e) {}
+    var target = (name === 'dashboard') ? '/app' : '/app/' + name;
+    if (location.pathname + location.hash !== target) { window.__lbGuard = true; history.pushState({}, '', target); }
+  } catch (e) {
+    try { if (location.hash !== '#page-' + name) { window.__lbGuard = true; location.hash = '#page-' + name; } } catch (e2) {}
+  }
   window.scrollTo({ top: 0, behavior: 'smooth' });
   document.dispatchEvent(new CustomEvent('lockbit-page', { detail: name }));
   var badge = document.getElementById('engineBadge');
@@ -688,7 +690,7 @@ window.__LOCKBIT_BOOTED__ = false;
     var h = (location.hash || '').replace(/\/+$/, '');
     var route = (path === '/login' || h === '#/login') ? 'login'
       : (path === '/signup' || h === '#/signup') ? 'signup'
-      : (path === '/app' || h === '#/app') ? 'app' : 'landing';
+      : (path === '/app' || path.indexOf('/app/') === 0 || h === '#/app') ? 'app' : 'landing';
     if (route === 'app' && hasSession) return;
     window.__lbRoute = route;
     document.body.classList.add('lb-locked');
@@ -716,6 +718,17 @@ document.addEventListener('change', function (e) {
   }
 });
 
+try {
+  var __pages = ['dashboard', 'encrypt', 'decrypt', 'vault', 'passwords', 'logs', 'tools', 'settings'];
+  var __seg = (location.pathname || '').replace(/\/+$/, '').split('/').pop();
+  if ((location.pathname || '').indexOf('/app') === 0 && __pages.indexOf(__seg) >= 0 && __seg !== window.__lbCurrent) window.lockbitShowPage(__seg);
+  window.addEventListener('popstate', function () {
+    if (window.__LOCKBIT_BOOTED__) return;
+    var __p = (location.pathname || '').replace(/\/+$/, '');
+    var __s = __p === '/app' ? 'dashboard' : __p.split('/').pop();
+    if (__pages.indexOf(__s) >= 0 && __s !== window.__lbCurrent) window.lockbitShowPage(__s);
+  });
+} catch (e) {}
 window.__lbErr = function (msg) {
   window.__lbErrShown = true;
   var badge = document.getElementById('engineBadge');
