@@ -1,0 +1,25 @@
+rules_version = '2';
+
+// LockBit — Firestore security rules (per-account isolation).
+//
+// Every account (Email/Google/GitHub/Anonymous) can only touch its own
+// subtree: users/{uid}/lockbit_logs/** and users/{uid}/lockbit_passwords/**.
+// The password-vault document holds ONLY the AES-256-GCM sealed blob;
+// plaintext passwords, keys and files never leave the device.
+//
+// Publish via: Firebase Console → Firestore Database → Rules →
+// paste this file → Publish. (Project: lockbit-f069d)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /users/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Deny everything else by default (including legacy root collections).
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
